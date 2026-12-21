@@ -2,7 +2,7 @@ import { HelpCircleIcon, MicIcon, SettingsIcon, SquareIcon } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { buildMainSteps, TOUR_ANCHORS } from "@/app/guided-tour/steps";
-import { isCaptureBusy, type CaptureState } from "@/audio/types";
+import { isCaptureBusy, type CaptureState, type EchoCancellationApplied } from "@/audio/types";
 import { exportableLines } from "@/caption/export";
 import { CaptionExportBar } from "@/components/caption-export-bar";
 import { CaptionView } from "@/components/caption-view";
@@ -64,6 +64,29 @@ function StatusBadge({ state }: { state: CaptureState }) {
 	);
 }
 
+function AecBadge({ mode }: { mode: EchoCancellationApplied | null }) {
+	if (!mode || mode === "unknown") return null;
+	const system = mode === "system";
+	const label = system ? "系统级 AEC" : mode === "browser" ? "浏览器级 AEC · 降级" : "AEC 未启用";
+	const title = system
+		? "回声消除已在系统级生效：外放的其他应用声音也会被抵消。"
+		: mode === "browser"
+			? "当前浏览器只抵消自身播放的音频，其他应用外放仍可能被麦克风录入；建议给播放端佩戴耳机。"
+			: "回声消除未启用，外放声音会被录入；建议佩戴耳机或降低外放音量。";
+	return (
+		<span
+			title={title}
+			className={
+				system
+					? "inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+					: "inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+			}
+		>
+			{label}
+		</span>
+	);
+}
+
 function ModeBadge({ mode, ready }: { mode: EngineMode; ready: boolean }) {
 	if (!ready) return null;
 	if (mode === "dual") {
@@ -117,7 +140,7 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 		if (inference.state === "idle") inferenceLoad();
 	}, [inference.state, inferenceLoad]);
 
-	const { state, error, notice, analyser, start, stop } = useMicCapture({
+	const { state, error, notice, analyser, echoCancellation, start, stop } = useMicCapture({
 		onChunk: inferencePush,
 	});
 
@@ -235,6 +258,7 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 							{state === "requesting" ? "取消" : "停止"}
 						</Button>
 						<StatusBadge state={state} />
+						{state === "running" && <AecBadge mode={echoCancellation} />}
 						<ModeBadge mode={inference.mode} ready={ready} />
 					</div>
 					<div className="ml-auto flex w-56 items-end gap-2">

@@ -52,3 +52,4 @@
 - Safari / Firefox / 移动端不做完整支持，只给明确提示或降级。
 - 多线程 WASM 依赖跨源隔离（COOP/COEP 响应头，见 [deployment.md](./deployment.md)）；不可用时回退单线程，并在界面上说明能力状态。
 - 核心链路依赖的浏览器能力（AudioWorklet、Web Worker、OPFS、IndexedDB、`getUserMedia`）缺失时给出可读错误提示，不静默失败。
+- 系统级回声消除不可用时自动降级为浏览器级 AEC，界面展示实际生效模式（见 [architecture.md](./architecture.md#采音与回声消除)）。

@@ -19,6 +19,9 @@ export function isCaptureBusy(state: CaptureState): boolean {
 
 export type PcmChunk = PcmPayload;
 
+/** 浏览器实际生效的回声消除模式：系统级 / 浏览器级（降级）/ 未启用 / 无法判定。 */
+export type EchoCancellationApplied = "system" | "browser" | "off" | "unknown";
+
 export type CaptureErrorCode =
 	| "unsupported"
 	| "insecure-context"
@@ -45,6 +48,8 @@ export interface MicCaptureCallbacks {
 	onState?: (state: CaptureState) => void;
 	onChunk?: (chunk: PcmChunk) => void;
 	onError?: (error: CaptureError) => void;
+	/** getUserMedia 成功后回读实际生效的 AEC 模式。 */
+	onEchoCancellation?: (mode: EchoCancellationApplied) => void;
 	/** 非致命提示：设备断开、协议异常、背压等。 */
 	onNotice?: (message: string) => void;
 }

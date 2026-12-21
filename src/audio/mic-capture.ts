@@ -1,3 +1,4 @@
+import { buildMicConstraints, readEchoCancellation } from "@/audio/aec";
 import { captureError, normalizeCaptureError, type CaptureStage } from "@/audio/errors";
 import { isCaptureEvent } from "@/audio/guards";
 import {
@@ -117,16 +118,11 @@ export function startMicCapture(
 			}
 			// 必须在本次同步栈内发起，避免丢失用户手势。
 			const mediaStream = await mediaDevices.getUserMedia({
-				audio: {
-					echoCancellation: true,
-					noiseSuppression: true,
-					autoGainControl: true,
-					channelCount: 1,
-					...(options.deviceId ? { deviceId: { exact: options.deviceId } } : {}),
-				},
+				audio: buildMicConstraints(options.deviceId),
 			});
 			stream = mediaStream;
 			if (abortIfDisposed()) return;
+			callbacks.onEchoCancellation?.(readEchoCancellation(mediaStream));
 			stage = "audio-context";
 			const audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
 			context = audioContext;

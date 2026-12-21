@@ -39,21 +39,27 @@
 - **ORT 运行时**：`ort-wasm*.wasm` 自托管（不走 CDN）；Worker 内运行时动态 import extern 变体并设置 `wasmPaths`，npm 包仅提供类型与拷贝源。多线程 WASM 依赖跨源隔离（COOP/COEP，见 [deployment.md](./deployment.md)）；非隔离环境回退单线程。离线时 Service Worker 返回缓存的 `index.html` 响应，响应头保留在线时的 COOP/COEP，跨源隔离可延续。
 - **纯 TS 实现**：特征前端（fbank/LFR/CMVN/PE）、CIF 累积发射、decoder cache 管理、文本解码、VAD 状态机、SenseVoice CTC 解码均用 TypeScript 重写，不依赖 Python 或服务端。
 
+### 采音与回声消除
+
+- 约束优先请求系统级 AEC：`echoCancellation: { ideal: "all" }`。Chrome 141+ 桌面 Windows/macOS 通过系统 loopback 抵消全部系统播放声（含其他应用）；不支持的环境（Linux、旧版浏览器）由浏览器自动降级为浏览器级 AEC（桌面 Chrome 默认 Chrome-wide，仅抵消浏览器内播放声）。不使用 `exact`，避免 `OverconstrainedError` 阻断采音。
+- 启动后回读 `track.getSettings().echoCancellation`：`"all"` = 系统级，`true` = 浏览器级（降级），`false` = 未启用；header 徽标展示实际生效模式，降级/关闭用琥珀色提示。
+- `noiseSuppression` / `autoGainControl` 保持开启。不启用 `voiceIsolation`：桌面仅 ChromeOS 有系统级支持，且语义是压制非主说话人，会损害多人/课堂转写。
+
 ## 模块边界
 
-| 模块       | 职责                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| 采音       | `getUserMedia` 设备与权限、AudioWorklet 注册、PCM 100ms 分块、尾块 flush、来源停止       |
-| 引擎客户端 | Worker adapter、typed postMessage、会话代际、背压状态机、双轨协调与停止时序              |
-| 特征前端   | PCM → fbank → LFR → CMVN → 缩放 → 位置编码 → encoder 输入（含流式 overlap/final 拆分）   |
-| 推理       | encoder / CIF / decoder / 词表解码，增量文本输出；跨块 CIF 与 decoder cache 状态管理     |
-| VAD        | FSMN-VAD 在线前端与端点判定，输出确认语音段（`startMs/endMs`）                           |
-| 复核       | SenseVoice 整段前端 + CTC 贪心解码 + 文本后处理，按段回传定稿文本                        |
-| 字幕       | 三态行模型、切句（7s / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出      |
-| 模型       | bundle manifest、ModelScope 分片下载、校验、OPFS 存取、本地目录导入/导出、删除           |
-| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置）               |
-| 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态       |
-| UI         | 实时字幕页、模型管理页、Bench 页、首次引导（含 driver.js 分步引导）、设置、降级/错误提示 |
+| 模块       | 职责                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| 采音       | `getUserMedia` 设备与权限、AEC 模式请求与回读、AudioWorklet 注册、PCM 100ms 分块、尾块 flush、来源停止 |
+| 引擎客户端 | Worker adapter、typed postMessage、会话代际、背压状态机、双轨协调与停止时序                            |
+| 特征前端   | PCM → fbank → LFR → CMVN → 缩放 → 位置编码 → encoder 输入（含流式 overlap/final 拆分）                 |
+| 推理       | encoder / CIF / decoder / 词表解码，增量文本输出；跨块 CIF 与 decoder cache 状态管理                   |
+| VAD        | FSMN-VAD 在线前端与端点判定，输出确认语音段（`startMs/endMs`）                                         |
+| 复核       | SenseVoice 整段前端 + CTC 贪心解码 + 文本后处理，按段回传定稿文本                                      |
+| 字幕       | 三态行模型、切句（7s / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出                    |
+| 模型       | bundle manifest、ModelScope 分片下载、校验、OPFS 存取、本地目录导入/导出、删除                         |
+| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置）                             |
+| 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态                     |
+| UI         | 实时字幕页、模型管理页、Bench 页、首次引导（含 driver.js 分步引导）、设置、降级/错误提示               |
 
 ## 双轨三态字幕行为基线
 
