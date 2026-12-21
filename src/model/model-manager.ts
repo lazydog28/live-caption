@@ -1,0 +1,224 @@
+// 模型层门面：安装、导入、删除、读取、导出与配额。
+// 每个 bundle 至多一条活动安装记录（bundle 为主键）；OPFS 路径由 manifest 推导。
+import { readBundle, type BundleContents } from "@/model/bundle-reader";
+import { downloadModel } from "@/model/downloader";
+import { modelError, normalizeModelError } from "@/model/errors";
+import { exportModelToDirectory, type ExportResult } from "@/model/exporter";
+import {
+	ensureDirectoryPermission,
+	pickLocalModelDirectory,
+	type PickedLocalModel,
+} from "@/model/local-import";
+import {
+	BUNDLE_BY_KEY,
+	BUNDLES,
+	type BundleKey,
+	type FileRole,
+	type ModelBundle,
+	expandWithDependencies,
+	totalBytes,
+} from "@/model/manifest";
+import {
+	getModelDir,
+	getStorageQuota,
+	removeModelTree,
+	requestPersist,
+	scanModelFileBytes,
+} from "@/model/opfs";
+import type { ProgressCallbacks } from "@/model/progress";
+import type { InstalledModelRecord, StorageQuota } from "@/model/types";
+import {
+	deleteInstalledModel,
+	getInstalledModel,
+	listInstalledModels,
+	putInstalledModel,
+} from "@/storage/model-store";
+
+export type { BundleKey, ExportResult, ModelBundle };
+export { BUNDLE_BY_KEY, BUNDLES };
+
+export interface PendingDownload {
+	receivedBytes: number;
+	totalBytes: number;
+}
+
+/** 全部安装记录按 bundle key 索引。 */
+export async function listInstalled(): Promise<Record<BundleKey, InstalledModelRecord | null>> {
+	const result: Record<BundleKey, InstalledModelRecord | null> = {
+		streaming: null,
+		vad: null,
+		sensevoice: null,
+	};
+	for (const record of await listInstalledModels()) {
+		result[record.bundle] = record;
+	}
+	return result;
+}
+
+async function getInstalled(bundle: ModelBundle): Promise<InstalledModelRecord | null> {
+	return getInstalledModel(bundle.key);
+}
+
+/** 未完成下载的已落盘字节；没有则返回 null。 */
+export async function getPendingDownload(bundle: ModelBundle): Promise<PendingDownload | null> {
+	let dir: FileSystemDirectoryHandle;
+	try {
+		dir = await getModelDir(bundle, false);
+	} catch {
+		return null;
+	}
+	const perFile = await Promise.all(
+		bundle.files.map(async (spec) => {
+			const { finalBytes, partBytes } = await scanModelFileBytes(dir, spec);
+			if (finalBytes === spec.bytes) return spec.bytes;
+			return Math.min(finalBytes ?? 0, spec.bytes) + partBytes;
+		}),
+	);
+	const receivedBytes = perFile.reduce((sum, value) => sum + value, 0);
+	const bytes = totalBytes(bundle);
+	return receivedBytes > 0 ? { receivedBytes, totalBytes: bytes } : null;
+}
+
+function modelScopeRecord(bundle: ModelBundle): InstalledModelRecord {
+	return {
+		bundle: bundle.key,
+		source: "modelscope",
+		files: bundle.files.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
+		totalBytes: totalBytes(bundle),
+		installedAt: Date.now(),
+	};
+}
+
+/**
+ * 从 ModelScope 下载并校验 bundle（含前置依赖，已安装依赖跳过）。
+ * force=true 时对请求的 bundle 先清理旧记录与 OPFS 目录再重下；取消时保留 parts。
+ */
+export async function installFromModelScope(
+	bundle: ModelBundle,
+	callbacks: ProgressCallbacks = {},
+	signal?: AbortSignal,
+	force = false,
+): Promise<InstalledModelRecord[]> {
+	try {
+		void requestPersist().catch(() => false);
+		const records = await listInstalled();
+		const installed: InstalledModelRecord[] = [];
+		for (const target of expandWithDependencies(bundle)) {
+			const existing = records[target.key];
+			if (existing) {
+				const isRequested = target.key === bundle.key;
+				if (!force || !isRequested) continue;
+				if (existing.source === "modelscope") await removeModelTree(target);
+				await deleteInstalledModel(target.key);
+			}
+			await downloadModel(target, callbacks, signal);
+			const record = modelScopeRecord(target);
+			await putInstalledModel(record);
+			installed.push(record);
+		}
+		await requestPersist().catch(() => false);
+		return installed;
+	} catch (error) {
+		throw normalizeModelError(error, "download");
+	}
+}
+
+function localRecordFromPicked(
+	bundle: ModelBundle,
+	picked: PickedLocalModel,
+): InstalledModelRecord {
+	return {
+		bundle: bundle.key,
+		source: "local",
+		dirName: picked.dirHandle.name,
+		dirHandle: picked.dirHandle,
+		files: picked.files,
+		totalBytes: picked.totalBytes,
+		installedAt: Date.now(),
+	};
+}
+
+/** 选择本地模型目录并导入（只持久化句柄，不复制文件）。 */
+export async function importLocalDirectory(bundle: ModelBundle): Promise<InstalledModelRecord> {
+	try {
+		const picked = await pickLocalModelDirectory(bundle);
+		const record = localRecordFromPicked(bundle, picked);
+		// 替换 ModelScope 来源时清理旧 OPFS 目录，避免配额泄漏。
+		const existing = await getInstalled(bundle);
+		if (existing?.source === "modelscope") await removeModelTree(bundle);
+		await putInstalledModel(record);
+		void requestPersist().catch(() => false);
+		return record;
+	} catch (error) {
+		throw normalizeModelError(error, "import");
+	}
+}
+
+/** 目录被移动或删除后重新选择目录，替换既有本地记录的句柄。 */
+export async function replaceLocalDirectory(bundle: ModelBundle): Promise<InstalledModelRecord> {
+	try {
+		const picked = await pickLocalModelDirectory(bundle);
+		const updated = localRecordFromPicked(bundle, picked);
+		await putInstalledModel(updated);
+		return updated;
+	} catch (error) {
+		throw normalizeModelError(error, "import");
+	}
+}
+
+/** 删除安装记录，同时清理 ModelScope 来源在 OPFS 中的模型目录与残余 parts。 */
+export async function removeModel(
+	bundle: ModelBundle,
+	record: InstalledModelRecord,
+): Promise<void> {
+	try {
+		if (record.source === "modelscope") await removeModelTree(bundle);
+		await deleteInstalledModel(bundle.key);
+	} catch (error) {
+		throw normalizeModelError(error, "remove");
+	}
+}
+
+/** 将已安装的 ModelScope 模型导出到本地目录。 */
+export async function exportModelToLocalDirectory(
+	bundle: ModelBundle,
+	callbacks: ProgressCallbacks = {},
+	signal?: AbortSignal,
+): Promise<ExportResult> {
+	try {
+		return await exportModelToDirectory(bundle, callbacks, signal);
+	} catch (error) {
+		throw normalizeModelError(error, "export");
+	}
+}
+
+async function openRecordDir(record: InstalledModelRecord): Promise<FileSystemDirectoryHandle> {
+	if (record.source === "local") {
+		const handle = record.dirHandle;
+		if (!handle) throw modelError("dir-missing");
+		await ensureDirectoryPermission(handle);
+		return handle;
+	}
+	return getModelDir(BUNDLE_BY_KEY[record.bundle], false);
+}
+
+/** 读取 bundle 的引擎输入，内容类型由角色表派生。 */
+export async function loadBundleFiles<R extends FileRole>(
+	record: InstalledModelRecord,
+	bundle: ModelBundle<R>,
+): Promise<BundleContents<R>> {
+	try {
+		const dir = await openRecordDir(record);
+		return await readBundle(dir, bundle);
+	} catch (error) {
+		throw normalizeModelError(error, "load");
+	}
+}
+
+export async function getQuota(): Promise<StorageQuota> {
+	return getStorageQuota();
+}
+
+export function persistStorage(): Promise<boolean> {
+	return requestPersist();
+}

@@ -1,0 +1,10 @@
+# pnpm 11+ 的构建脚本许可配置（v11 起 onlyBuiltDependencies / ignoredBuiltDependencies
+# 已移除，统一为 allowBuilds；pnpm 12 也不再读取 package.json 的 pnpm 字段）。
+# protobufjs 是 onnxruntime-web 的传递依赖，postinstall 只做版本自检，与本项目无关，
+# 显式拒绝，避免每次 install 被 strictDepBuilds 报 ERR_PNPM_IGNORED_BUILDS。
+allowBuilds:
+  protobufjs: false
+
+# 脚本执行前不自动做依赖校验安装：lockfile 与 node_modules 已就绪时直接跑脚本，
+# 避免离线或代理受限环境下 pnpm run 卡在 verify-deps-before-run-install。
+verifyDepsBeforeRun: false

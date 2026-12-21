@@ -1,0 +1,22 @@
+{
+	"compilerOptions": {
+		"target": "es2023",
+		"lib": ["ES2023"],
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"types": ["audioworklet"],
+		"allowJs": false,
+		"skipLibCheck": true,
+		"rootDir": ".",
+		"outDir": "../public",
+		"noEmit": false,
+		"sourceMap": false,
+		"removeComments": false,
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"erasableSyntaxOnly": true,
+		"noFallthroughCasesInSwitch": true
+	},
+	"include": ["protocol.ts", "pcm-capture.ts"]
+}

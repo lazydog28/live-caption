@@ -14,7 +14,7 @@
 2. **单文件 ≤25MB**：
    - 应用静态资产（JS/CSS/wasm 等）单文件不得超过 25MB。
    - `onnxruntime-web` 自托管资产共三件：`ort.wasm.min.mjs`（约 54KB）、`ort-wasm-simd-threaded.mjs`（约 25KB）、`ort-wasm-simd-threaded.wasm`（约 14.8MB，< 25MB）。
-3. **模型不随站点分发**：模型（约 458MB）一律走 ModelScope 下载或本地目录导入（见 [model-storage.md](./model-storage.md)）；站点只放应用代码。
+3. **模型不随站点分发**：模型（约 458MB）一律走 ModelScope 下载或本地目录导入（见 [model-storage.md](./model-storage.md)）；站点只放应用代码。Service Worker 预缓存只覆盖应用壳与 ORT 资产（约 15MB），不预缓存模型。
 4. **ORT 资产自托管**：`ort-wasm*.wasm` 等不走公共 CDN，由构建前拷贝脚本从 `node_modules` 复制到静态资产目录（构建产物，gitignore）。
 5. **静态托管配额足够**：只放应用代码与 ort 资产（参考量级：单文件 25MB、文件数 2000、包大小 1024MB）。
 6. **不用边缘函数做模型代理**：边缘函数 CPU/墙钟限制不适合代理 200MB 级模型文件与长连接。
@@ -34,7 +34,8 @@
 ## 开发与预览验证
 
 - 本地 dev / preview 必须同时配置 COOP/COEP（如通过 Vite/Astro server headers 或等效中间件），否则本地也无法验证多线程性能。
-- 上线前用 `curl -I` 检查响应头确实带回 COOP/COEP；离线能力（模型装好后断网可用）与跨域下载（ModelScope CDN 在 COEP 下返回 `Access-Control-Allow-Origin`）需手工复核。
+- 上线前用 `curl -I` 检查响应头确实带回 COOP/COEP；跨域下载（ModelScope CDN 在 COEP 下返回 `Access-Control-Allow-Origin`）需手工复核。
+- 离线能力由 Service Worker 预缓存提供（见 [offline.md](./offline.md)）：上线前需在 `preview` 环境验证「模型装好后断网重开可用」，并确认托管端对 `sw.js`、`manifest.webmanifest` 与图标路径不做拦截或改写。
 
 ## 平台备忘（来自参考项目，不绑定）
 

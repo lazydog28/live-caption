@@ -1,0 +1,87 @@
+import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { exportableLines, toSrt, toTxt, toVtt } from "@/caption/export";
+import type { CaptionLine } from "@/caption/types";
+import { Button } from "@/components/ui/button";
+import { downloadText, formatTimestampName } from "@/lib/download";
+
+export interface CaptionExportBarProps {
+	lines: CaptionLine[];
+	/** 会话开始的墙钟时间（恢复草稿用草稿 savedAt）；null 时回退当前时间。 */
+	sessionStartedAt: number | null;
+	onExported?: () => void;
+}
+
+/** 字幕导出栏：SRT / VTT / TXT + 复制全文；文件名用会话开始时间戳。 */
+export function CaptionExportBar({ lines, sessionStartedAt, onExported }: CaptionExportBarProps) {
+	const [copied, setCopied] = useState(false);
+	const timerRef = useRef<number | undefined>(undefined);
+	const exportable = useMemo(() => exportableLines(lines), [lines]);
+
+	useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+	const download = (extension: "srt" | "vtt" | "txt") => {
+		const text =
+			extension === "srt" ? toSrt(lines) : extension === "vtt" ? toVtt(lines) : toTxt(lines);
+		downloadText(`字幕-${formatTimestampName(sessionStartedAt ?? Date.now())}.${extension}`, text);
+		onExported?.();
+	};
+
+	const copyAll = () => {
+		const text = toTxt(lines);
+		const clipboard = navigator.clipboard;
+		if (!clipboard) return;
+		void clipboard
+			.writeText(text)
+			.then(() => {
+				setCopied(true);
+				window.clearTimeout(timerRef.current);
+				timerRef.current = window.setTimeout(() => setCopied(false), 1600);
+				onExported?.();
+			})
+			.catch(() => undefined);
+	};
+
+	const disabled = exportable.length === 0;
+
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				disabled={disabled}
+				onClick={() => download("srt")}
+			>
+				<DownloadIcon data-icon="inline-start" />
+				SRT
+			</Button>
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				disabled={disabled}
+				onClick={() => download("vtt")}
+			>
+				<DownloadIcon data-icon="inline-start" />
+				VTT
+			</Button>
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				disabled={disabled}
+				onClick={() => download("txt")}
+			>
+				<DownloadIcon data-icon="inline-start" />
+				TXT
+			</Button>
+			<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={copyAll}>
+				{copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+				{copied ? "已复制" : "复制全文"}
+			</Button>
+			<span className="ml-1 text-xs text-muted-foreground">{exportable.length} 行</span>
+		</div>
+	);
+}

@@ -130,3 +130,25 @@
 		@apply font-sans;
 	}
 }
+
+/* 应用背景：顶部两团极淡的琥珀 / 冷色光晕，暗色下更明显 */
+.app-backdrop {
+	background:
+		radial-gradient(900px 420px at 78% -8%, oklch(0.78 0.16 75 / 0.1), transparent 65%),
+		radial-gradient(760px 380px at 12% -18%, oklch(0.62 0.12 250 / 0.07), transparent 65%);
+}
+
+.dark .app-backdrop {
+	background:
+		radial-gradient(900px 460px at 78% -8%, oklch(0.78 0.16 75 / 0.13), transparent 65%),
+		radial-gradient(760px 420px at 12% -18%, oklch(0.62 0.12 250 / 0.1), transparent 65%);
+}
+
+::selection {
+	background: oklch(0.78 0.16 75 / 0.3);
+}
+
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--border) transparent;
+}

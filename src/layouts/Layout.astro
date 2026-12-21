@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import { pwaAssetsHead } from "virtual:pwa-assets/head";
 ---
 
 <!doctype html>
@@ -8,10 +9,19 @@ import "../styles/global.css";
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width" />
 		<meta name="color-scheme" content="light dark" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
+		{pwaAssetsHead.themeColor && (
+			<meta name="theme-color" content={pwaAssetsHead.themeColor.content} />
+		)}
+		{pwaAssetsHead.links.map((link) => (
+			<link {...link} />
+		))}
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<meta
+			name="description"
+			content="浏览器本地运行的实时字幕面板：基于 onnxruntime-web 在本地加载 ASR 模型，音频不出端，无账号、无后端、无安装。"
+		/>
 		<meta name="generator" content={Astro.generator} />
-		<title>实时字幕</title>
+		<title>实时字幕 · Live Caption</title>
 		<script is:inline>
 			(() => {
 				const key = "theme";

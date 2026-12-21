@@ -11,6 +11,7 @@
 | [models-and-inference.md](./models-and-inference.md) | 三个模型 bundle（仓库 / 文件 / 体积 / 角色）、安装与降级关系、推理链路关键约束     |
 | [model-storage.md](./model-storage.md)               | ModelScope 下载与续传、OPFS 主存与 IndexedDB 记录、本地目录导入/导出、删除与配额   |
 | [deployment.md](./deployment.md)                     | 平台无关静态托管硬约束（COOP/COEP、单文件上限、ort 资产自托管）与平台备注          |
+| [offline.md](./offline.md)                           | 离线边界、Service Worker 预缓存与更新策略、PWA 安装、离线状态与持久化              |
 | [roadmap.md](./roadmap.md)                           | 建议实现顺序、后续增量与明确不做项                                                 |
 
 ## 决策基线速览
@@ -19,4 +20,5 @@
 - **技术栈**：Astro + React island + Tailwind 4 + shadcn（Base UI）；pnpm。
 - **模型链路**：流式 Paraformer-online + FSMN-VAD + SenseVoiceSmall 复核（三件套，可降级为单流式）。
 - **运行方式**：AudioWorklet 采音 → Web Worker 内的 `onnxruntime-web`（WASM）；模型存 OPFS，支持 ModelScope 下载与本地目录导入。
+- **离线与 PWA**：Service Worker 只预缓存应用壳（模型在 OPFS）；manifest 支持安装为桌面 PWA；模型安装后断网可重新打开。
 - **验证方式**：只做端到端手测，不维护自动化测试体系。

@@ -14,14 +14,15 @@
 - **主题**：全局样式入口为 `src/styles/global.css`（Tailwind 4 + shadcn token）；`Layout.astro` 在 `<head>` 用内联脚本首屏初始化 `.dark` 与 `colorScheme`，读取 `localStorage['theme']`（`light` / `dark` / `system`，默认 `system`）。暗色为视觉设计主轴，运行时跟随系统并支持三态切换。
 - **React island**：只有交互区域挂 React 并通过 `client:load` 等指令水合；静态内容和纯展示 shadcn 组件由 Astro 直接 SSR，不在每个 UI 原语上单独加 `client:*`。
 - **Base UI 组合**：使用 `render` prop 而非 Radix 的 `asChild`；链接样式按钮用 `buttonVariants` 包普通 `<a>`，不要用 `Button render={<a />}`（会保留 `role="button"` 覆盖链接语义）。
-- **离线约束**：字体、图标与样式自托管或使用系统字体栈，不引 Google Fonts/CDN 外链。
+- **离线约束**：字体、图标与样式自托管或使用系统字体栈，不引 Google Fonts/CDN 外链；应用壳由 Service Worker 预缓存（见 [offline.md](./offline.md)），模型由 OPFS/IndexedDB 保存。
+- **PWA**：`@vite-pwa/astro` 生成 Service Worker 与 manifest；`Layout.astro` 通过 `virtual:pwa-assets/head` 注入生成的图标链接与 `theme-color`，并声明 manifest link，不手写具体图标路径。
 - **代码风格与静态检查**：唯一 lint / format 方案为 `oxlint`（开启 type-aware，后端 `oxlint-tsgolint`）与 `oxfmt`，不并存 ESLint / Prettier / Biome。格式化基线为双引号、tab 缩进、分号，启用 import 排序与 Tailwind 类名排序（`cn` / `cva`）。`any`、`as` 类型断言、非空断言 `!` 由 lint 强制禁止；`pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check` 为统一入口。
 
 ## 运行时架构
 
 ```
 麦克风 → AudioWorklet（100ms/块，Int16）
-        → 主线程路由（拷贝转发 + 背压门控）
+        → 主线程路由（所有权转移 / 副本分发 + 背压门控）
         → 流式 Worker（攒块喂 encoder + FSMN-VAD）
         → 精修 Worker（SenseVoice 整段复核）
         → 主线程字幕状态机（三态行）→ UI / 导出 / 草稿
@@ -30,11 +31,11 @@
 关键约束：
 
 - **采音**：`AudioContext({ sampleRate: 16000 })`，校验实际采样率与运行状态，不满足直接报错（不做 JS 重采样）。AudioWorklet 把多声道求均值、clamp 到 ±1 后转 Int16；按 1600 采样（100ms）分块，满块即 transfer 给主线程；停止时先 flush 尾块并在帧上带 `final` 标记。来源不可热切换（先停再开始）。
-- **主线程路由**：每块 PCM 拷贝转发给两个 Worker；**精修轨只接收流式引擎也接收了的帧**，保证两 Worker 采样时钟同原点（段边界与毫秒↔样本换算一致）。
+- **主线程路由**：PCM 帧所有权交给流式轨（直接 transfer），有精修轨时复制一份给精修轨；**精修轨只接收流式引擎也接收了的帧**，保证两 Worker 采样时钟同原点（段边界与毫秒↔样本换算一致）。
 - **背压**：同一时刻只允许一帧在飞（`inFlight`）；积压超过上限（约 30s 音频）自动停采并提示。放行信号是独立的 `ack`（每 PCM 帧恰 1 个），不复用推理结果事件。
 - **流式 Worker**：内部攒 6 块 = 9600 采样（600ms，对应 `chunk_size [5,10,5]`）喂 encoder；VAD 与流式推理同 Worker，避免长段复核阻塞端点检测。
 - **精修 Worker**：独立 Worker，按 VAD 确认的段做 SenseVoice 整段复核；崩溃或 session 建不起来视为引擎故障（与「未安装复核包」的正常降级不同）。
-- **ORT 运行时**：`ort-wasm*.wasm` 自托管（不走 CDN）；Worker 内运行时动态 import extern 变体并设置 `wasmPaths`，npm 包仅提供类型与拷贝源。多线程 WASM 依赖跨源隔离（COOP/COEP，见 [deployment.md](./deployment.md)）；非隔离环境回退单线程。
+- **ORT 运行时**：`ort-wasm*.wasm` 自托管（不走 CDN）；Worker 内运行时动态 import extern 变体并设置 `wasmPaths`，npm 包仅提供类型与拷贝源。多线程 WASM 依赖跨源隔离（COOP/COEP，见 [deployment.md](./deployment.md)）；非隔离环境回退单线程。离线时 Service Worker 返回缓存的 `index.html` 响应，响应头保留在线时的 COOP/COEP，跨源隔离可延续。
 - **纯 TS 实现**：特征前端（fbank/LFR/CMVN/PE）、CIF 累积发射、decoder cache 管理、文本解码、VAD 状态机、SenseVoice CTC 解码均用 TypeScript 重写，不依赖 Python 或服务端。
 
 ## 模块边界
@@ -50,6 +51,7 @@
 | 字幕       | 三态行模型、切句（7s / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出    |
 | 模型       | bundle manifest、ModelScope 分片下载、校验、OPFS 存取、本地目录导入/导出、删除         |
 | 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置）             |
+| 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态     |
 | UI         | 实时字幕页、模型管理页、Bench 页、首次引导、设置、降级/错误提示                        |
 
 ## 双轨三态字幕行为基线
@@ -80,7 +82,7 @@
 - worklet flush 尾块 → 流式 Worker `is_final` 补尾 → 固定最后一行。
 - `stop()` 挂 60s 长兜底（引擎可能一直不 stopped）；引擎 `stopped` 到达后取代它，改挂 5s 宽限（宽限从 `stopped` 起算）；同一时刻只有一个未到期定时器。
 - 宽限到期 → 先停精修 Worker，再把仍未复核的段标「未复核」（保留流式文本）+ 提交剩余流式文本 + 落盘，随后立即允许导出。
-- 补尾逻辑只有一处且幂等；双轨停止/宽限/路由门控收敛在单一协调器（框架无关，定时器可注入）。
+- 补尾逻辑只有一处且幂等；双轨停止/宽限/故障收尾与路由门控收敛在单一协调器（框架无关）。
 
 ### 导出与草稿
 

@@ -9,66 +9,29 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { createLocalStorageStore } from "@/lib/local-storage-store";
 
 type Theme = "light" | "dark" | "system";
-
-const STORAGE_KEY = "theme";
-const THEME_EVENT = "live-caption:theme-change";
 
 function isTheme(value: unknown): value is Theme {
 	return value === "light" || value === "dark" || value === "system";
 }
 
-function readStoredTheme(): Theme {
-	try {
-		const stored = localStorage.getItem(STORAGE_KEY);
-		return isTheme(stored) ? stored : "system";
-	} catch {
-		return "system";
-	}
-}
-
-let currentTheme: Theme | null = null;
-
-function getThemeSnapshot(): Theme {
-	if (currentTheme === null) {
-		currentTheme = readStoredTheme();
-	}
-	return currentTheme;
-}
-
-function getServerThemeSnapshot(): Theme {
-	return "system";
-}
-
-function writeThemePreference(value: Theme) {
-	currentTheme = value;
-	try {
-		localStorage.setItem(STORAGE_KEY, value);
-	} catch {}
-	window.dispatchEvent(new Event(THEME_EVENT));
-}
-
-function subscribeTheme(onStoreChange: () => void) {
-	const handleStorage = (event: StorageEvent) => {
-		if (event.key !== null && event.key !== STORAGE_KEY) return;
-		currentTheme = readStoredTheme();
-		onStoreChange();
-	};
-	const handleLocalChange = () => {
-		onStoreChange();
-	};
-	window.addEventListener("storage", handleStorage);
-	window.addEventListener(THEME_EVENT, handleLocalChange);
-	return () => {
-		window.removeEventListener("storage", handleStorage);
-		window.removeEventListener(THEME_EVENT, handleLocalChange);
-	};
-}
+const themeStore = createLocalStorageStore<Theme>({
+	key: "theme",
+	eventName: "live-caption:theme-change",
+	fallback: "system",
+	parse: (raw) => (isTheme(raw) ? raw : "system"),
+	serialize: (value) => value,
+});
 
 export function ThemeToggle() {
 	// 服务端与首屏统一渲染 system，水合后再读取本地偏好，避免与内联脚本的 SSR 输出不一致。
-	const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+	const theme = useSyncExternalStore(
+		themeStore.subscribe,
+		themeStore.getSnapshot,
+		themeStore.getServerSnapshot,
+	);
 
 	useEffect(() => {
 		const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -88,7 +51,7 @@ export function ThemeToggle() {
 
 	const handleThemeChange = (value: unknown) => {
 		if (!isTheme(value)) return;
-		writeThemePreference(value);
+		themeStore.write(value);
 	};
 
 	const TriggerIcon = theme === "light" ? SunIcon : theme === "dark" ? MoonIcon : MonitorIcon;

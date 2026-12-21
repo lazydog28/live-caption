@@ -26,3 +26,7 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+
+# generated assets
+public/ort/
+public/pcm-capture.js
