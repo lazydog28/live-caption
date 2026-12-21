@@ -1,11 +1,27 @@
 ---
-import Welcome from '../components/Welcome.astro';
-import Layout from '../layouts/Layout.astro';
-
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { Button } from "@/components/ui/button";
+import Layout from "@/layouts/Layout.astro";
 ---
 
 <Layout>
-	<Welcome />
+	<main class="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">
+		<section class="w-full max-w-lg rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+			<div class="flex items-start justify-between gap-4">
+				<div class="space-y-1.5">
+					<p class="text-xs font-medium tracking-wide text-muted-foreground">LIVE CAPTION</p>
+					<h1 class="text-2xl font-semibold tracking-tight">实时字幕</h1>
+				</div>
+				<ThemeToggle client:load />
+			</div>
+			<p class="mt-4 text-sm leading-6 text-muted-foreground">
+				shadcn（Base UI）工程骨架已就绪。当前页面用于验证 Tailwind 4、主题变量与 React island 水合。
+			</p>
+			<div class="mt-6 flex flex-wrap items-center gap-3">
+				<Button>开始使用</Button>
+				<Button variant="outline">模型管理</Button>
+				<Button variant="ghost">性能测试</Button>
+			</div>
+		</section>
+	</main>
 </Layout>

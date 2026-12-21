@@ -1,6 +1,10 @@
 # build output
 dist/
 
+# research and process notes
+plans/
+research/
+
 # generated types
 .astro/
 
