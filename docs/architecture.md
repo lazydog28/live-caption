@@ -14,6 +14,7 @@
 - **主题**：全局样式入口为 `src/styles/global.css`（Tailwind 4 + shadcn token）；`Layout.astro` 在 `<head>` 用内联脚本首屏初始化 `.dark` 与 `colorScheme`，读取 `localStorage['theme']`（`light` / `dark` / `system`，默认 `system`）。暗色为视觉设计主轴，运行时跟随系统并支持三态切换。
 - **React island**：只有交互区域挂 React 并通过 `client:load` 等指令水合；静态内容和纯展示 shadcn 组件由 Astro 直接 SSR，不在每个 UI 原语上单独加 `client:*`。
 - **Base UI 组合**：使用 `render` prop 而非 Radix 的 `asChild`；链接样式按钮用 `buttonVariants` 包普通 `<a>`，不要用 `Button render={<a />}`（会保留 `role="button"` 覆盖链接语义）。
+- **用户引导**：使用 `driver.js` 做两段式说明型引导（未装基础包时引导安装模型；引擎就绪后引导选麦克风 → 开始字幕 → 字幕区 → 设置 → 导出），不跨页。每段首次满足条件时自动展示一次，关闭/完成记入 `localStorage`（`live-caption:guided-tour`）；字幕页 header 提供「使用引导」重看入口。`driver.js` JS 懒加载，CSS 映射到现有 shadcn 暗色/琥珀 token；步骤锚点统一用 `data-tour`，尊重 `prefers-reduced-motion`。
 - **离线约束**：字体、图标与样式自托管或使用系统字体栈，不引 Google Fonts/CDN 外链；应用壳由 Service Worker 预缓存（见 [offline.md](./offline.md)），模型由 OPFS/IndexedDB 保存。
 - **PWA**：`@vite-pwa/astro` 生成 Service Worker 与 manifest；`Layout.astro` 通过 `virtual:pwa-assets/head` 注入生成的图标链接与 `theme-color`，并声明 manifest link，不手写具体图标路径。
 - **代码风格与静态检查**：唯一 lint / format 方案为 `oxlint`（开启 type-aware，后端 `oxlint-tsgolint`）与 `oxfmt`，不并存 ESLint / Prettier / Biome。格式化基线为双引号、tab 缩进、分号，启用 import 排序与 Tailwind 类名排序（`cn` / `cva`）。`any`、`as` 类型断言、非空断言 `!` 由 lint 强制禁止；`pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check` 为统一入口。
@@ -40,19 +41,19 @@
 
 ## 模块边界
 
-| 模块       | 职责                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------- |
-| 采音       | `getUserMedia` 设备与权限、AudioWorklet 注册、PCM 100ms 分块、尾块 flush、来源停止     |
-| 引擎客户端 | Worker adapter、typed postMessage、会话代际、背压状态机、双轨协调与停止时序            |
-| 特征前端   | PCM → fbank → LFR → CMVN → 缩放 → 位置编码 → encoder 输入（含流式 overlap/final 拆分） |
-| 推理       | encoder / CIF / decoder / 词表解码，增量文本输出；跨块 CIF 与 decoder cache 状态管理   |
-| VAD        | FSMN-VAD 在线前端与端点判定，输出确认语音段（`startMs/endMs`）                         |
-| 复核       | SenseVoice 整段前端 + CTC 贪心解码 + 文本后处理，按段回传定稿文本                      |
-| 字幕       | 三态行模型、切句（7s / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出    |
-| 模型       | bundle manifest、ModelScope 分片下载、校验、OPFS 存取、本地目录导入/导出、删除         |
-| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置）             |
-| 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态     |
-| UI         | 实时字幕页、模型管理页、Bench 页、首次引导、设置、降级/错误提示                        |
+| 模块       | 职责                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| 采音       | `getUserMedia` 设备与权限、AudioWorklet 注册、PCM 100ms 分块、尾块 flush、来源停止       |
+| 引擎客户端 | Worker adapter、typed postMessage、会话代际、背压状态机、双轨协调与停止时序              |
+| 特征前端   | PCM → fbank → LFR → CMVN → 缩放 → 位置编码 → encoder 输入（含流式 overlap/final 拆分）   |
+| 推理       | encoder / CIF / decoder / 词表解码，增量文本输出；跨块 CIF 与 decoder cache 状态管理     |
+| VAD        | FSMN-VAD 在线前端与端点判定，输出确认语音段（`startMs/endMs`）                           |
+| 复核       | SenseVoice 整段前端 + CTC 贪心解码 + 文本后处理，按段回传定稿文本                        |
+| 字幕       | 三态行模型、切句（7s / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出      |
+| 模型       | bundle manifest、ModelScope 分片下载、校验、OPFS 存取、本地目录导入/导出、删除           |
+| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置）               |
+| 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态       |
+| UI         | 实时字幕页、模型管理页、Bench 页、首次引导（含 driver.js 分步引导）、设置、降级/错误提示 |
 
 ## 双轨三态字幕行为基线
 

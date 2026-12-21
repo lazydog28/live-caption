@@ -28,6 +28,7 @@
 - **IndexedDB `models` store**（keyPath `bundle`，每个 bundle 至多一条记录，覆盖写即替换）记录：
   - `bundle`（streaming / vad / sensevoice，主键，供 UI 分组与加载时选包）、`source`（ModelScope / 本地目录）、`dirName`、`dirHandle`（仅本地目录来源）、`files: { name, bytes, sha256 | null }[]`、`totalBytes`、`installedAt`。
 - **配额与持久化**：安装模型时、以及启动后检测到已安装模型时，自动调用 `navigator.storage.persist()`（首次安装内为一次申请，不重复弹）；界面显示已用/配额与持久化状态，保留手动「申请持久化」入口。浏览器将持久化与站点安装状态（PWA）一并纳入判断。
+- **IndexedDB 打开约束**：新版本页面升级 schema 时，旧版本页面收到 `versionchange` 主动关闭连接；若升级仍被其他标签页/窗口阻塞或打开超时，直接报错并提示关闭旧页面后重试，不无限停在安装状态加载中。
 - **离线重启会话**：重新打开应用依赖三处本地持久化——Service Worker 预缓存的应用壳（页面、脚本、ORT wasm）、OPFS 模型文件、IndexedDB 安装记录（与本地目录句柄）。三者缺一时模型不可用：壳未缓存则断网打不开页面，持久化未授予则浏览器可能在存储紧张时清理模型（见 [offline.md](./offline.md)）。
 
 ## 本地目录导入

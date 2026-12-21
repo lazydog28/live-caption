@@ -4,7 +4,7 @@
 
 ## 离线边界
 
-- **Service Worker 只缓存应用壳**：`index.html`、`_astro/*`（JS/CSS/字体）、两个引擎 Worker 产物、`pcm-capture.js`、`/ort/*`（含约 14.8MB wasm）、manifest 与图标。
+- **Service Worker 只缓存应用壳**：`index.html`、`_astro/*`（JS/CSS/字体）、两个引擎 Worker 产物、`pcm-capture.js`、`/ort/*`（含约 14.8MB wasm）、manifest 与图标。用户引导使用的 `driver.js` JS/CSS 随应用壳本地打包，无外链，离线可用。
 - **模型不进 Service Worker 缓存**：模型仍由 [model-storage.md](./model-storage.md) 的 OPFS 与 IndexedDB 管理；模型文件不在 `dist`，不会进入预缓存清单。
 - **不拦截跨源请求**：不配置运行时缓存规则；ModelScope resolve 与签名 CDN 请求（含 Range）由浏览器直连，下载、续传、校验行为不变。
 

@@ -1,0 +1,164 @@
+/* driver.js 主题覆盖：映射到 shadcn 的暗色 / 琥珀 token，避免默认白底样式。 */
+
+.driver-popover.lc-tour-popover {
+	--driver-popover-font-family: var(--font-sans);
+	box-sizing: border-box;
+	min-width: 260px;
+	max-width: min(340px, calc(100vw - 32px));
+	padding: 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	background-color: var(--popover);
+	color: var(--popover-foreground);
+	font-family: var(--font-sans);
+	box-shadow:
+		0 18px 40px -12px rgb(0 0 0 / 0.35),
+		0 4px 12px -4px rgb(0 0 0 / 0.2);
+}
+
+.lc-tour-popover .driver-popover-title {
+	margin: 0;
+	padding-right: 28px;
+	color: var(--foreground);
+	font-size: 0.95rem;
+	font-weight: 600;
+	line-height: 1.5;
+	letter-spacing: -0.01em;
+}
+
+.lc-tour-popover .driver-popover-description {
+	margin-top: 6px;
+	margin-bottom: 0;
+	color: var(--muted-foreground);
+	font-size: 0.8125rem;
+	font-weight: 400;
+	line-height: 1.65;
+}
+
+.lc-tour-popover .driver-popover-footer {
+	margin-top: 14px;
+	align-items: center;
+	gap: 8px;
+}
+
+.lc-tour-popover .driver-popover-progress-text {
+	color: var(--muted-foreground);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+.lc-tour-popover .driver-popover-navigation-btns {
+	gap: 6px;
+}
+
+.lc-tour-popover .driver-popover-navigation-btns button + button {
+	margin-inline-start: 0;
+}
+
+.lc-tour-popover .driver-popover-close-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-md);
+	color: var(--muted-foreground);
+	font-size: 16px;
+	line-height: 1;
+	transition:
+		color 150ms ease,
+		background-color 150ms ease;
+}
+
+.lc-tour-popover .driver-popover-close-btn:hover,
+.lc-tour-popover .driver-popover-close-btn:focus-visible {
+	background-color: var(--muted);
+	color: var(--foreground);
+	outline: none;
+}
+
+.lc-tour-popover .driver-popover-footer-btn {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	padding: 0 10px;
+	border: 1px solid var(--border);
+	border-radius: min(var(--radius-md), 12px);
+	background-color: var(--background);
+	color: var(--foreground);
+	font-family: inherit;
+	font-size: 0.8rem;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	text-shadow: none;
+	transition:
+		background-color 150ms ease,
+		border-color 150ms ease,
+		color 150ms ease;
+}
+
+.lc-tour-popover .driver-popover-footer-btn:hover {
+	background-color: var(--muted);
+	color: var(--foreground);
+}
+
+.lc-tour-popover .driver-popover-footer-btn:focus-visible {
+	border-color: var(--ring);
+	box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent);
+	outline: none;
+}
+
+.lc-tour-popover .driver-popover-next-btn,
+.lc-tour-popover .driver-popover-done-btn {
+	border-color: transparent;
+	background-color: oklch(0.769 0.188 70.08);
+	color: oklch(0.145 0 0);
+}
+
+.lc-tour-popover .driver-popover-next-btn:hover,
+.lc-tour-popover .driver-popover-done-btn:hover {
+	background-color: oklch(0.828 0.189 84.429);
+	color: oklch(0.145 0 0);
+}
+
+.dark .lc-tour-popover .driver-popover-next-btn,
+.dark .lc-tour-popover .driver-popover-done-btn {
+	background-color: oklch(0.828 0.189 84.429);
+	color: oklch(0.145 0 0);
+}
+
+.dark .lc-tour-popover .driver-popover-next-btn:hover,
+.dark .lc-tour-popover .driver-popover-done-btn:hover {
+	background-color: oklch(0.879 0.169 91.605);
+	color: oklch(0.145 0 0);
+}
+
+/* 箭头是四条边框组成的三角形：只覆盖指向目标的那一侧，保留其余三侧透明。 */
+.lc-tour-popover .driver-popover-arrow-side-left {
+	border-left-color: var(--popover);
+}
+
+.lc-tour-popover .driver-popover-arrow-side-right {
+	border-right-color: var(--popover);
+}
+
+.lc-tour-popover .driver-popover-arrow-side-top {
+	border-top-color: var(--popover);
+}
+
+.lc-tour-popover .driver-popover-arrow-side-bottom {
+	border-bottom-color: var(--popover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lc-tour-popover,
+	.lc-tour-popover * {
+		animation: none !important;
+		transition: none !important;
+	}
+}

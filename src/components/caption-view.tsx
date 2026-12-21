@@ -1,6 +1,7 @@
 import { CaptionsIcon } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
+import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import type { StreamingSnapshot } from "@/caption/model";
 import type { CaptionLine } from "@/caption/types";
 
@@ -59,6 +60,7 @@ export function CaptionView({ lines, streaming }: CaptionViewProps) {
 	return (
 		<div
 			ref={scrollRef}
+			data-tour={TOUR_ANCHORS.captionView}
 			onScroll={handleScroll}
 			role="log"
 			aria-live="polite"

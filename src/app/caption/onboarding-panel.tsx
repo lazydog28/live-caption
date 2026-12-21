@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { buildInstallSteps, bundleTourAnchor, TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import { BUNDLE_HINT, BUNDLE_ICON } from "@/components/bundle-meta";
 import { DownloadProgressPanel } from "@/components/download-progress";
 import { ErrorAlert } from "@/components/error-alert";
@@ -14,6 +15,7 @@ import { OfflineAppStatus } from "@/components/offline-app-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { useDriverTour, useGuidedTourState } from "@/hooks/use-guided-tour";
 import { useModelInstall } from "@/hooks/use-model-install";
 import { formatBytes } from "@/lib/format";
 import { totalBytes } from "@/model/manifest";
@@ -22,11 +24,15 @@ export interface OnboardingPanelProps {
 	/** 基础包首次装上后通知页面重新装载引擎。 */
 	onInstalled: () => void;
 	onOpenModels: () => void;
+	/** 自增计数：每次变化请求重新展示安装引导。 */
+	tourRequest: number;
 }
 
 /** 首次进入引导：不自动下载；展示三个 bundle 的状态与获取入口。 */
-export function OnboardingPanel({ onInstalled, onOpenModels }: OnboardingPanelProps) {
+export function OnboardingPanel({ onInstalled, onOpenModels, tourRequest }: OnboardingPanelProps) {
 	const model = useModelInstall();
+	const { installSeen } = useGuidedTourState();
+	const { startTour } = useDriverTour();
 	const wasInstalledRef = useRef(false);
 
 	useEffect(() => {
@@ -35,11 +41,29 @@ export function OnboardingPanel({ onInstalled, onOpenModels }: OnboardingPanelPr
 		wasInstalledRef.current = installed;
 	}, [model.records.streaming, onInstalled]);
 
+	// 首次进入且基础包未安装时自动展示安装引导。
+	useEffect(() => {
+		if (model.initializing) return;
+		if (model.records.streaming !== null) return;
+		if (installSeen) return;
+		startTour({ phase: "install", steps: buildInstallSteps() });
+	}, [model.initializing, model.records.streaming, installSeen, startTour]);
+
+	// 帮助按钮触发的重看请求；等安装状态读取完成后再启动。
+	useEffect(() => {
+		if (tourRequest === 0 || model.initializing) return;
+		if (model.records.streaming !== null) return;
+		startTour({ phase: "install", steps: buildInstallSteps() });
+	}, [tourRequest, model.initializing, model.records.streaming, startTour]);
+
 	const downloading = model.busy === "downloading";
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-			<Card className="border bg-card/60 shadow-sm">
+			<Card
+				className="shrink-0 border bg-card/60 shadow-sm"
+				data-tour={TOUR_ANCHORS.onboardingPanel}
+			>
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2 text-base">
 						<span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -68,6 +92,7 @@ export function OnboardingPanel({ onInstalled, onOpenModels }: OnboardingPanelPr
 								return (
 									<div
 										key={bundle.key}
+										data-tour={bundleTourAnchor(bundle.key)}
 										className="flex flex-col gap-2.5 rounded-xl border bg-background/50 p-3.5 transition-colors hover:border-border"
 									>
 										<div className="flex flex-wrap items-center gap-2">
@@ -148,7 +173,10 @@ export function OnboardingPanel({ onInstalled, onOpenModels }: OnboardingPanelPr
 						/>
 					)}
 					{model.notice && <p className="text-xs text-muted-foreground">{model.notice}</p>}
-					<div className="flex flex-col gap-2 rounded-xl border bg-background/50 p-3.5">
+					<div
+						data-tour={TOUR_ANCHORS.offlineStatus}
+						className="flex flex-col gap-2 rounded-xl border bg-background/50 p-3.5"
+					>
 						<p className="flex items-center gap-1.5 text-xs font-medium">
 							<WifiOffIcon className="size-3.5 text-muted-foreground" />
 							离线可用性
@@ -176,7 +204,13 @@ export function OnboardingPanel({ onInstalled, onOpenModels }: OnboardingPanelPr
 							<ShieldCheckIcon className="size-3.5" />
 							音频不出端 · 模型存在浏览器本地
 						</p>
-						<Button type="button" size="sm" variant="ghost" onClick={onOpenModels}>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							data-tour={TOUR_ANCHORS.modelsLink}
+							onClick={onOpenModels}
+						>
 							完整管理（删除 / 导出 / 配额）→ 模型管理
 						</Button>
 					</div>

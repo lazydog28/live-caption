@@ -1,16 +1,33 @@
-// 极简 IndexedDB promise 封装：DB `live-caption` v3，models（按 bundle 主键）与 captions 两个 store。
+// IndexedDB promise 封装：DB `live-caption` v3，models（按 bundle 主键）与 captions 两个 store。
 
 const DB_NAME = "live-caption";
 const DB_VERSION = 3;
+/** 升级被旧连接阻塞或打开无响应时最多等待这么久，避免界面无限停在加载态。 */
+const OPEN_TIMEOUT_MS = 10_000;
 
 export const MODEL_STORE = "models";
 export const CAPTION_STORE = "captions";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+function openBlockedError(
+	message: string,
+	name: "InvalidStateError" | "TimeoutError",
+): DOMException {
+	return new DOMException(`${message}：请关闭其他打开本应用的标签页或窗口后重试。`, name);
+}
+
 function openDb(): Promise<IDBDatabase> {
 	if (dbPromise) return dbPromise;
 	const promise = new Promise<IDBDatabase>((resolve, reject) => {
+		let settled = false;
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		const settle = (): boolean => {
+			if (settled) return false;
+			settled = true;
+			if (timer !== null) clearTimeout(timer);
+			return true;
+		};
 		const request = indexedDB.open(DB_NAME, DB_VERSION);
 		request.onupgradeneeded = () => {
 			const db = request.result;
@@ -21,8 +38,34 @@ function openDb(): Promise<IDBDatabase> {
 				db.createObjectStore(CAPTION_STORE, { keyPath: "id" });
 			}
 		};
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
+		request.onblocked = () => {
+			if (settle()) reject(openBlockedError("打开本地数据库被其他页面阻塞", "InvalidStateError"));
+		};
+		request.onsuccess = () => {
+			const db = request.result;
+			if (!settle()) {
+				// 已按阻塞/超时失败：释放这次迟到的连接，避免泄漏。
+				db.close();
+				return;
+			}
+			// 其他页面升级 schema 时主动让出连接，避免阻塞新版本页面。
+			db.onversionchange = () => {
+				db.close();
+				dbPromise = null;
+			};
+			resolve(db);
+		};
+		request.onerror = () => {
+			if (settle()) {
+				reject(request.error ?? new DOMException("打开本地数据库失败。", "UnknownError"));
+			}
+		};
+		timer = setTimeout(() => {
+			if (settle()) reject(openBlockedError("打开本地数据库超时", "TimeoutError"));
+		}, OPEN_TIMEOUT_MS);
+	}).catch((error: unknown) => {
+		dbPromise = null;
+		throw error;
 	});
 	dbPromise = promise;
 	return promise;

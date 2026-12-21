@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import { exportableLines, toSrt, toTxt, toVtt } from "@/caption/export";
 import type { CaptionLine } from "@/caption/types";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export function CaptionExportBar({ lines, sessionStartedAt, onExported }: Captio
 	const disabled = exportable.length === 0;
 
 	return (
-		<div className="flex flex-wrap items-center gap-2">
+		<div data-tour={TOUR_ANCHORS.exportBar} className="flex flex-wrap items-center gap-2">
 			<Button
 				type="button"
 				size="sm"

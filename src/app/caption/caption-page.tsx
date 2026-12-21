@@ -1,6 +1,7 @@
-import { MicIcon, SettingsIcon, SquareIcon } from "lucide-react";
+import { HelpCircleIcon, MicIcon, SettingsIcon, SquareIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { buildMainSteps, TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import { isCaptureBusy, type CaptureState } from "@/audio/types";
 import { exportableLines } from "@/caption/export";
 import { CaptionExportBar } from "@/components/caption-export-bar";
@@ -14,6 +15,7 @@ import type { EngineMode } from "@/engine/dual-track";
 import { useAudioInputs } from "@/hooks/use-audio-inputs";
 import { useCaptionSettings } from "@/hooks/use-caption-settings";
 import { useEngineInference } from "@/hooks/use-engine-inference";
+import { useDriverTour, useGuidedTourState } from "@/hooks/use-guided-tour";
 import { useMicCapture } from "@/hooks/use-mic-capture";
 import { clearCaptionDraft, loadCaptionDraft, type CaptionDraft } from "@/storage/caption-store";
 
@@ -95,6 +97,9 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 	const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
 	const [exportedCount, setExportedCount] = useState<number | null>(null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [installTourRequest, setInstallTourRequest] = useState(0);
+	const { mainSeen } = useGuidedTourState();
+	const { startTour } = useDriverTour();
 	const isolated = useSyncExternalStore(
 		subscribeIsolation,
 		getIsolationSnapshot,
@@ -129,6 +134,12 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 	useEffect(() => {
 		if (state === "running") refresh();
 	}, [state, refresh]);
+
+	// 首次进入主界面且引擎就绪后自动展示操作引导。
+	useEffect(() => {
+		if (inference.state !== "ready" || mainSeen) return;
+		startTour({ phase: "main", steps: buildMainSteps() });
+	}, [inference.state, mainSeen, startTour]);
 
 	const exportableCount = useMemo(() => exportableLines(inference.lines).length, [inference.lines]);
 
@@ -178,13 +189,21 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 	}, [busy, inferenceLoad]);
 
 	const ready = inference.state === "ready";
+	const tourAvailable = inference.state === "unavailable" || ready;
+	const handleTourClick = () => {
+		if (inference.state === "unavailable") {
+			setInstallTourRequest((count) => count + 1);
+			return;
+		}
+		if (ready) startTour({ phase: "main", steps: buildMainSteps() });
+	};
 
 	return (
 		<main className="mx-auto flex h-full w-full max-w-4xl flex-col gap-3 px-4 py-4 sm:px-6 sm:py-5">
 			<h1 className="sr-only">实时字幕</h1>
 			<header className="flex shrink-0 flex-col gap-3 rounded-2xl border bg-card/70 p-3.5 shadow-sm backdrop-blur">
 				<div className="flex flex-wrap items-end gap-3">
-					<div className="w-full min-w-0 sm:w-64">
+					<div data-tour={TOUR_ANCHORS.deviceSelect} className="w-full min-w-0 sm:w-64">
 						<DeviceSelect
 							devices={devices}
 							labeled={labeled}
@@ -197,6 +216,7 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 					<div className="flex flex-wrap items-center gap-2 pb-0.5">
 						<Button
 							type="button"
+							data-tour={TOUR_ANCHORS.startCaption}
 							className="bg-amber-500 text-zinc-950 shadow-sm hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300"
 							onClick={handleStart}
 							disabled={busy || !ready}
@@ -217,10 +237,22 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 						<StatusBadge state={state} />
 						<ModeBadge mode={inference.mode} ready={ready} />
 					</div>
-					<div className="ml-auto flex w-44 items-end gap-2">
+					<div className="ml-auto flex w-56 items-end gap-2">
 						<VolumeMeter analyser={analyser} active={state === "running"} />
 						<Button
 							type="button"
+							variant="ghost"
+							size="icon-sm"
+							aria-label="使用引导"
+							title={tourAvailable ? "使用引导" : "引擎就绪后可查看引导"}
+							disabled={!tourAvailable}
+							onClick={handleTourClick}
+						>
+							<HelpCircleIcon />
+						</Button>
+						<Button
+							type="button"
+							data-tour={TOUR_ANCHORS.settingsToggle}
 							variant={settingsOpen ? "secondary" : "ghost"}
 							size="icon-sm"
 							aria-label="设置"
@@ -311,7 +343,11 @@ export function CaptionPage({ onOpenModels }: CaptionPageProps) {
 			)}
 
 			{inference.state === "unavailable" ? (
-				<OnboardingPanel onInstalled={handleInstalled} onOpenModels={onOpenModels} />
+				<OnboardingPanel
+					onInstalled={handleInstalled}
+					onOpenModels={onOpenModels}
+					tourRequest={installTourRequest}
+				/>
 			) : (
 				<CaptionView lines={inference.lines} streaming={inference.streaming} />
 			)}
