@@ -2,7 +2,8 @@ import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
-import { exportableLines, toSrt, toTxt, toVtt } from "@/caption/export";
+import { toSrt, toTxt, toVtt } from "@/caption/export";
+import { visibleLines } from "@/caption/lines";
 import type { CaptionLine } from "@/caption/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +25,7 @@ export interface CaptionExportBarProps {
 export function CaptionExportBar({ lines, sessionStartedAt, onExported }: CaptionExportBarProps) {
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<number | undefined>(undefined);
-	const exportable = useMemo(() => exportableLines(lines), [lines]);
+	const visible = useMemo(() => visibleLines(lines), [lines]);
 
 	useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -50,7 +51,7 @@ export function CaptionExportBar({ lines, sessionStartedAt, onExported }: Captio
 			.catch(() => undefined);
 	};
 
-	const disabled = exportable.length === 0;
+	const disabled = visible.length === 0;
 
 	return (
 		<div data-tour={TOUR_ANCHORS.exportBar} className="flex flex-wrap items-center gap-2">
@@ -71,7 +72,7 @@ export function CaptionExportBar({ lines, sessionStartedAt, onExported }: Captio
 				{copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
 				{copied ? "已复制" : "复制全文"}
 			</Button>
-			<span className="ml-1 text-xs text-muted-foreground">{exportable.length} 行</span>
+			<span className="ml-1 text-xs text-muted-foreground">{visible.length} 行</span>
 		</div>
 	);
 }

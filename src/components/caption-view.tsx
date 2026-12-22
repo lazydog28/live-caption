@@ -1,7 +1,8 @@
 import { CaptionsIcon } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
+import { visibleLines } from "@/caption/lines";
 import type { StreamingSnapshot } from "@/caption/model";
 import type { CaptionLine } from "@/caption/types";
 import { ToneBadge } from "@/components/tone-badge";
@@ -20,6 +21,8 @@ export interface CaptionViewProps {
 	fontSize: CaptionFontSize;
 	rowsPerItem: number;
 	autoFollow: boolean;
+	action?: ReactNode;
+	announce?: boolean;
 }
 
 /** 距底小于该阈值视为跟随实时边缘；用户上滚读历史时不强行拉回。 */
@@ -92,10 +95,12 @@ export function CaptionView({
 	fontSize,
 	rowsPerItem,
 	autoFollow,
+	action,
+	announce = true,
 }: CaptionViewProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickyRef = useRef(true);
-	const committed = useMemo(() => lines.filter((line) => line.state !== "streaming"), [lines]);
+	const committed = useMemo(() => visibleLines(lines), [lines]);
 	const empty = committed.length === 0 && streaming.text === "";
 
 	useLayoutEffect(() => {
@@ -113,43 +118,50 @@ export function CaptionView({
 
 	return (
 		<div
-			ref={scrollRef}
 			data-tour={TOUR_ANCHORS.captionView}
-			onScroll={handleScroll}
-			role="log"
-			aria-live="polite"
-			aria-relevant="additions"
-			className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border bg-card/60 p-5 shadow-sm ring-1 ring-foreground/5 backdrop-blur sm:p-7"
+			className="@container relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card/60 shadow-sm ring-1 ring-foreground/5 backdrop-blur"
 		>
-			{empty ? (
-				<Empty className="flex-1 border-0 p-0">
-					<EmptyHeader>
-						<EmptyMedia
-							variant="icon"
-							className="size-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400"
-						>
-							<CaptionsIcon className="size-6" />
-						</EmptyMedia>
-						<EmptyTitle className="text-base font-semibold">准备就绪</EmptyTitle>
-						<EmptyDescription className="text-sm">
-							选择声音来源，点击「开始字幕」。
-						</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : (
-				<ol className="flex flex-col gap-2.5">
-					{committed.map((line) => (
-						<CaptionRow key={line.id} line={line} fontSize={fontSize} rowsPerItem={rowsPerItem} />
-					))}
-				</ol>
+			{action && (
+				<div className="flex shrink-0 justify-end px-4 pt-3 sm:px-6 sm:pt-4">{action}</div>
 			)}
-			{streaming.text !== "" && (
-				<p
-					className={`mt-4 leading-snug font-medium tracking-tight text-balance text-amber-600 dark:text-amber-400 ${STREAMING_SIZE_CLASSES[fontSize]}`}
-				>
-					{streaming.text}
-				</p>
-			)}
+			<div
+				ref={scrollRef}
+				onScroll={handleScroll}
+				role="log"
+				aria-live={announce ? "polite" : "off"}
+				aria-relevant="additions"
+				className="relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5 sm:p-7"
+			>
+				{empty ? (
+					<Empty className="flex-1 border-0 p-0">
+						<EmptyHeader>
+							<EmptyMedia
+								variant="icon"
+								className="size-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400"
+							>
+								<CaptionsIcon className="size-6" />
+							</EmptyMedia>
+							<EmptyTitle className="text-base font-semibold">准备就绪</EmptyTitle>
+							<EmptyDescription className="text-sm">
+								选择声音来源，点击「开始字幕」。
+							</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : (
+					<ol className="flex flex-col gap-2.5">
+						{committed.map((line) => (
+							<CaptionRow key={line.id} line={line} fontSize={fontSize} rowsPerItem={rowsPerItem} />
+						))}
+					</ol>
+				)}
+				{streaming.text !== "" && (
+					<p
+						className={`mt-4 leading-snug font-medium tracking-tight text-balance text-amber-600 dark:text-amber-400 ${STREAMING_SIZE_CLASSES[fontSize]}`}
+					>
+						{streaming.text}
+					</p>
+				)}
+			</div>
 		</div>
 	);
 }

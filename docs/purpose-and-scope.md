@@ -18,7 +18,8 @@
   - 双轨三态字幕（流式临时字 + FSMN-VAD 切段 + 非流式复核：VoxNexus offline 或 SenseVoiceSmall）；
   - 多模型支持：流式与复核按角色切换，VAD 共用；默认推荐 VoxNexus-ASR-zh-28M-v1 流式/非流式；
   - 模型管理：ModelScope 公开仓库下载（VoxNexus 使用公开镜像）、OPFS 存储、本地目录导入、删除、配额显示；首次引导一键安装 VoxNexus 流式/非流式/VAD 三件套；
-  - 停止后导出 `SRT / VTT / TXT` 与复制全文；刷新后恢复最近一次会话草稿。
+  - 停止后导出 `SRT / VTT / TXT` 与复制全文；刷新后恢复最近一次会话草稿；
+  - 画中画字幕窗口：优先 Document Picture-in-Picture 置顶，失败依次回退普通弹窗与页内悬浮小窗，显示实时与最近字幕。
 - **桌面 Chromium 一等公民**；界面中文；暗色优先 + 最新字幕行琥珀高亮。
 - 隐私：音频不上传，模型首次下载后应用与模型均可离线，断网可重新打开。
 
@@ -32,7 +33,6 @@
   - 非流式复核模型（SenseVoice 自带标点与 ITN；VoxNexus offline 输出图内文本）属于复核链路的一部分，不属于「独立标点/ITN」。
 - 不做 JSON 导出（无逐字时间，价值低）。
 - 不保证 Safari / Firefox / 移动端；这些环境只给「可降级 / 不支持」的明确提示。
-- 悬浮小窗（PiP）**列为后续增量**，不计入当前范围。
 
 ## 目标用户与场景
 
@@ -52,5 +52,6 @@
 - Safari / Firefox / 移动端不做完整支持，只给明确提示或降级。
 - 多线程 WASM 依赖跨源隔离（COOP/COEP 响应头，见 [deployment.md](./deployment.md)）；不可用时回退单线程，并在界面上说明能力状态。
 - 核心链路依赖的浏览器能力（AudioWorklet、Web Worker、OPFS、IndexedDB、`getUserMedia` / `getDisplayMedia`）缺失时给出可读错误提示，不静默失败。
+- 画中画优先使用桌面 Chromium 的 Document Picture-in-Picture；不支持、调用失败或被拦截时依次回退普通独立弹窗与页内悬浮小窗，并说明回退原因。
 - 麦克风 AEC 不可用或被浏览器降级时，由浏览器决定实际模式，应用只回读并展示（见 [architecture.md](./architecture.md#采音与回声消除)）；数字音源为推荐的免回声路径，需在共享选择器中勾选共享音频，浏览器不支持共享音频或未共享音频时给出可读错误提示。
 - 麦克风软件 AEC 需桌面 Chrome / Edge 并共享正在播放的标签页或系统音频作为参考；未共享音频或 AEC3 初始化/运行失败时明确报错并提示改用普通麦克风或数字音源，不静默退回无 AEC 麦克风。

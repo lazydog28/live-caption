@@ -25,10 +25,6 @@
    - 设置（行宽等）、错误态与降级提示、界面打磨；
    - 选定静态托管平台，配置 COOP/COEP 并实测，补齐部署说明（见 [deployment.md](./deployment.md)）。
 
-## 后续增量
-
-- 悬浮小窗（Document PiP → popup → 页内小窗回退）。
-
 ## 明确不做
 
 账号/上传/云同步/协作、文件转写、说话人分离、翻译、热词、独立标点/ITN 模型、双路混音、JSON 导出、Safari/Firefox 完整支持、移动端等。完整清单见 [purpose-and-scope.md](./purpose-and-scope.md#非目标)。

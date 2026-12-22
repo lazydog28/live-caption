@@ -12,9 +12,8 @@ import {
 	type CaptureState,
 	type EchoCancellationApplied,
 } from "@/audio/types";
-import { exportableLines } from "@/caption/export";
+import { visibleLines } from "@/caption/lines";
 import { CaptionExportBar } from "@/components/caption-export-bar";
-import { CaptionView } from "@/components/caption-view";
 import { DeviceSelect } from "@/components/device-select";
 import { ErrorAlert } from "@/components/error-alert";
 import { SoftwareAecToggle } from "@/components/software-aec-toggle";
@@ -32,6 +31,7 @@ import { formatSeconds } from "@/lib/format";
 import { BUNDLE_BY_KEY } from "@/model/manifest";
 import { clearCaptionDraft, loadCaptionDraft, type CaptionDraft } from "@/storage/caption-store";
 
+import { CaptionPanel } from "./caption-panel";
 import { OnboardingPanel } from "./onboarding-panel";
 import { SettingsDialog } from "./settings-dialog";
 
@@ -220,10 +220,9 @@ export function CaptionPage() {
 		startTour("main");
 	}, [inference.state, mainSeen, managerOpen, startTour]);
 
-	const exportableCount = useMemo(() => exportableLines(inference.lines).length, [inference.lines]);
+	const visibleCount = useMemo(() => visibleLines(inference.lines).length, [inference.lines]);
 
-	const dirty =
-		captureState === "running" || (exportableCount > 0 && exportedCount !== exportableCount);
+	const dirty = captureState === "running" || (visibleCount > 0 && exportedCount !== visibleCount);
 	useEffect(() => {
 		if (!dirty) return;
 		const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -235,6 +234,7 @@ export function CaptionPage() {
 	}, [dirty]);
 
 	const busy = isCaptureBusy(captureState);
+	const paused = inference.error !== null;
 	const sourceKind = settings.source;
 	const selectionAvailable =
 		selectedDeviceId === "" ||
@@ -480,12 +480,16 @@ export function CaptionPage() {
 					<OnboardingPanel />
 				)
 			) : (
-				<CaptionView
+				<CaptionPanel
 					lines={inference.lines}
 					streaming={inference.streaming}
 					fontSize={settings.fontSize}
 					rowsPerItem={settings.rowsPerItem}
 					autoFollow={settings.autoFollow}
+					captureState={captureState}
+					hasSession={sessionStartedAt !== null}
+					paused={paused}
+					onStop={stopSession}
 				/>
 			)}
 
@@ -493,7 +497,7 @@ export function CaptionPage() {
 				<CaptionExportBar
 					lines={inference.lines}
 					sessionStartedAt={sessionStartedAt}
-					onExported={() => setExportedCount(exportableCount)}
+					onExported={() => setExportedCount(visibleCount)}
 				/>
 				{sessionStartedAt !== null && (
 					<span className="text-xs text-muted-foreground">

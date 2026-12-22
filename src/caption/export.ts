@@ -1,10 +1,6 @@
 // 字幕导出：只导出已提交行（committed + finalized），streaming 行不导出。
+import { visibleLines } from "./lines.ts";
 import type { CaptionLine } from "./types.ts";
-
-/** 可导出行：非 streaming 且文本非空；导出、草稿与计数共用同一谓词。 */
-export function exportableLines(lines: readonly CaptionLine[]): CaptionLine[] {
-	return lines.filter((line) => line.state !== "streaming" && line.text.trim() !== "");
-}
 
 const pad = (value: number, width = 2): string => String(value).padStart(width, "0");
 
@@ -23,12 +19,8 @@ export function formatVttTime(ms: number): string {
 	return formatSrtTime(ms).replace(",", ".");
 }
 
-function exportable(lines: readonly CaptionLine[]): CaptionLine[] {
-	return exportableLines(lines);
-}
-
 export function toSrt(lines: readonly CaptionLine[]): string {
-	return exportable(lines)
+	return visibleLines(lines)
 		.map(
 			(line, index) =>
 				`${index + 1}\n${formatSrtTime(line.startMs)} --> ${formatSrtTime(line.endMs)}\n${line.text}`,
@@ -37,14 +29,14 @@ export function toSrt(lines: readonly CaptionLine[]): string {
 }
 
 export function toVtt(lines: readonly CaptionLine[]): string {
-	const body = exportable(lines)
+	const body = visibleLines(lines)
 		.map((line) => `${formatVttTime(line.startMs)} --> ${formatVttTime(line.endMs)}\n${line.text}`)
 		.join("\n\n");
 	return `WEBVTT\n\n${body}`;
 }
 
 export function toTxt(lines: readonly CaptionLine[]): string {
-	return exportable(lines)
+	return visibleLines(lines)
 		.map((line) => line.text)
 		.join("\n");
 }

@@ -1,0 +1,232 @@
+/* 画中画字幕窗口：独立窗口（内联加载）与页内悬浮小窗共用；自包含暗色暖调，不依赖主页面主题 token。 */
+
+.caption-pip-document,
+.caption-pip-window {
+	block-size: 100%;
+	margin: 0;
+}
+
+.caption-pip-window,
+.caption-pip {
+	--pip-bg: #141210;
+	--pip-amber: #e8a33d;
+	--pip-amber-soft: #f0be6e;
+	--pip-text: #ece4d5;
+	--pip-dim: #a89c86;
+	--pip-border: #3a342b;
+	/* 自包含系统字体栈：独立窗口不加载 Geist，也不依赖主页面字体。 */
+	--pip-font:
+		-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+		"Noto Sans CJK SC", "Segoe UI", system-ui, sans-serif;
+	font-family: var(--pip-font);
+}
+
+.caption-pip-window {
+	background: var(--pip-bg);
+	color: var(--pip-text);
+	color-scheme: dark;
+}
+
+#caption-pip-root {
+	block-size: 100dvh;
+}
+
+.caption-pip,
+.caption-pip * {
+	box-sizing: border-box;
+}
+
+.caption-pip {
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	padding: 14px 20px;
+	background: var(--pip-bg);
+	color: var(--pip-text);
+}
+
+.caption-pip-window-content {
+	block-size: 100%;
+	border: 0;
+	border-radius: 0;
+}
+
+.caption-pip-header,
+.caption-pip-footer,
+.caption-pip-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.caption-pip-header {
+	flex: 0 0 auto;
+}
+
+.caption-pip-actions {
+	justify-content: flex-end;
+}
+
+.caption-pip-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 0.75rem;
+	color: var(--pip-dim);
+}
+
+.caption-pip-status::before {
+	content: "";
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.caption-pip-status.is-recording {
+	color: var(--pip-amber-soft);
+}
+
+.caption-pip-button {
+	min-block-size: 32px;
+	padding: 5px 10px;
+	border: 1px solid var(--pip-border);
+	border-radius: 8px;
+	background: transparent;
+	color: var(--pip-amber-soft);
+	font: inherit;
+	font-size: 0.8125rem;
+	cursor: pointer;
+}
+
+.caption-pip-button:hover {
+	background: #30271c;
+	border-color: var(--pip-amber);
+}
+
+.caption-pip-button:disabled {
+	color: var(--pip-dim);
+	cursor: wait;
+}
+
+.caption-pip-button:focus-visible {
+	outline: 2px solid var(--pip-amber);
+	outline-offset: 3px;
+}
+
+.caption-pip-stage {
+	display: flex;
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow-y: auto;
+	padding-block: 18px;
+	scrollbar-width: thin;
+	scrollbar-color: var(--pip-border) transparent;
+}
+
+.caption-pip-lines {
+	inline-size: 100%;
+	margin-block: auto;
+	text-align: center;
+}
+
+.caption-pip-previous {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	margin: 4px 0;
+	color: var(--pip-dim);
+	font-size: 0.95rem;
+	line-height: 1.65;
+	overflow-wrap: anywhere;
+}
+
+.caption-pip-current {
+	margin: 0;
+	color: var(--pip-amber-soft);
+	font-size: clamp(1.4rem, 5cqi, 2.5rem);
+	font-weight: 600;
+	line-height: 1.5;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+
+.caption-pip-previous + .caption-pip-current {
+	margin-block-start: 10px;
+}
+
+.caption-pip-current.is-empty {
+	color: var(--pip-dim);
+	font-size: clamp(1rem, 3.8cqi, 1.6rem);
+	font-weight: 400;
+}
+
+.caption-pip-error {
+	flex: 0 0 auto;
+	margin-block-start: 8px;
+	font-size: 0.8125rem;
+	color: #ee6b62;
+}
+
+.caption-pip-error p {
+	margin: 0 0 4px;
+}
+
+.caption-pip-error details {
+	color: var(--pip-dim);
+}
+
+.caption-pip-error pre {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.caption-pip-footer {
+	flex: 0 0 auto;
+	color: var(--pip-dim);
+	font-size: 0.75rem;
+	line-height: 1.6;
+}
+
+.caption-pip-inline {
+	position: fixed;
+	inset: auto 20px 20px auto;
+	z-index: 40;
+	inline-size: min(720px, calc(100vw - 40px));
+	block-size: min(360px, calc(100dvh - 40px));
+	min-inline-size: min(320px, calc(100vw - 40px));
+	min-block-size: 200px;
+	border: 1px solid var(--pip-amber);
+	border-radius: 14px;
+	box-shadow: 0 12px 48px #0009;
+	resize: both;
+	overflow: auto;
+}
+
+.caption-pip-window-content .caption-pip-current {
+	font-size: clamp(1.5rem, 5.5cqi, 3rem);
+}
+
+@media (max-height: 300px) {
+	.caption-pip-window-content .caption-pip-stage {
+		padding-block: 8px;
+	}
+
+	.caption-pip-window-content .caption-pip-previous {
+		display: none;
+	}
+
+	.caption-pip-window-content .caption-pip-previous:nth-last-child(2) {
+		display: block;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 0.875rem;
+	}
+}
