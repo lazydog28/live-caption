@@ -1,20 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { RECOMMENDED_BUNDLES } from "@/model/catalog";
 import { modelError, normalizeModelError, type ModelError, type ModelStage } from "@/model/errors";
-import {
-	BUNDLE_BY_KEY,
-	BUNDLE_KEYS,
-	expandWithDependencies,
-	type BundleKey,
-} from "@/model/manifest";
+import { BUNDLE_BY_KEY, BUNDLE_KEYS, type BundleKey, type ModelBundle } from "@/model/manifest";
 import {
 	emptyInstalledRecords,
 	exportModelToLocalDirectory,
 	getPendingDownload,
 	getQuota,
 	importLocalDirectory,
-	installFromModelScope,
+	installModelsFromModelScope,
 	listInstalled,
 	persistStorage,
 	removeModel,
@@ -23,16 +19,8 @@ import {
 } from "@/model/model-manager";
 import type { InstalledRecords } from "@/model/selection";
 import type { DownloadProgress, StorageQuota } from "@/model/types";
-import { modelScopeTokenStore } from "@/storage/modelscope-token";
 
 export type ModelBusy = "downloading" | "exporting" | "importing" | "removing" | null;
-
-export interface UseModelInstallOptions {
-	/** 请求打开模型管理对话框（定位令牌输入框前确保列表视图可见）。 */
-	onOpenManager?: () => void;
-	/** 请求聚焦令牌输入框（一次性 UI 意图）。 */
-	requestFocus?: () => void;
-}
 
 export interface UseModelInstallResult {
 	initializing: boolean;
@@ -42,10 +30,14 @@ export interface UseModelInstallResult {
 	progressBundle: BundleKey | null;
 	busy: ModelBusy;
 	busyBundle: BundleKey | null;
+	/** 正在执行首次引导的一键推荐安装。 */
+	installingRecommended: boolean;
 	error: ModelError | null;
 	notice: string | null;
 	quota: StorageQuota | null;
 	download: (key: BundleKey) => void;
+	/** 依次安装首次引导推荐的 bundle 组合（依赖在前），已安装的跳过。 */
+	installRecommended: () => void;
 	exportModel: (key: BundleKey) => void;
 	cancelTransfer: () => void;
 	importLocal: (key: BundleKey) => void;
@@ -87,19 +79,7 @@ function withNotice(notice: string | undefined, extra: string | undefined): stri
 
 type ActionKind = "downloading" | "exporting" | "importing" | "removing";
 
-export function useModelInstall(options: UseModelInstallOptions = {}): UseModelInstallResult {
-	const openManagerRef = useRef(options.onOpenManager);
-	const requestFocusRef = useRef(options.requestFocus);
-	useEffect(() => {
-		openManagerRef.current = options.onOpenManager;
-		requestFocusRef.current = options.requestFocus;
-	});
-
-	const requestTokenFocus = useCallback(() => {
-		openManagerRef.current?.();
-		requestFocusRef.current?.();
-	}, []);
-
+export function useModelInstall(): UseModelInstallResult {
 	const [initializing, setInitializing] = useState(true);
 	const [records, setRecords] = useState<InstalledRecords>(emptyInstalledRecords);
 	const [pending, setPending] = useState<BundlePending>(emptyPending);
@@ -107,6 +87,7 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 	const [progressBundle, setProgressBundle] = useState<BundleKey | null>(null);
 	const [busy, setBusy] = useState<ModelBusy>(null);
 	const [busyBundle, setBusyBundle] = useState<BundleKey | null>(null);
+	const [installingRecommended, setInstallingRecommended] = useState(false);
 	const [error, setError] = useState<ModelError | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [quota, setQuota] = useState<StorageQuota | null>(null);
@@ -121,6 +102,16 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 		setBusy(next);
 		setBusyBundle(key);
 	}, []);
+
+	/** 目标 bundle（含自动展开的依赖）开始下载时，同步进度卡片的当前 bundle 与进度。 */
+	const beginBundle = useCallback(
+		(bundle: ModelBundle) => {
+			updateBusy("downloading", bundle.key);
+			setProgress(null);
+			setProgressBundle(bundle.key);
+		},
+		[updateBusy],
+	);
 
 	const updateRecords = useCallback((next: InstalledRecords) => {
 		recordsRef.current = next;
@@ -180,24 +171,11 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 		};
 	}, []);
 
-	const notifyTokenRequired = useCallback(
-		(description: string) => {
-			toast.error("需要 ModelScope 读取令牌", {
-				description,
-				action: {
-					label: "填写令牌",
-					onClick: requestTokenFocus,
-				},
-			});
-		},
-		[requestTokenFocus],
-	);
-
 	/** 模型操作共用骨架：busy 守卫、AbortController、错误归一、收尾刷新。 */
 	const runAction = useCallback(
 		(
 			kind: ActionKind,
-			key: BundleKey,
+			key: BundleKey | null,
 			task: (signal: AbortSignal, onProgress: (p: DownloadProgress) => void) => Promise<string>,
 			options: ActionOptions,
 		) => {
@@ -227,18 +205,9 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 					} else {
 						setError(normalized);
 						options.onFailure?.();
-						if (normalized.code === "auth") {
-							const description =
-								withNotice(
-									normalized.detail ?? "请填写或更新读取令牌后重试。",
-									options.failureNotice,
-								) ?? "请填写或更新读取令牌后重试。";
-							notifyTokenRequired(description);
-						} else {
-							toast.error(normalized.message, {
-								description: withNotice(normalized.detail, options.failureNotice),
-							});
-						}
+						toast.error(normalized.message, {
+							description: withNotice(normalized.detail, options.failureNotice),
+						});
 					}
 				})
 				.finally(() => {
@@ -251,45 +220,71 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 					void refreshQuota();
 				});
 		},
-		[notifyTokenRequired, refreshQuota, updateBusy],
+		[refreshQuota, updateBusy],
+	);
+
+	const downloadActionOptions = useCallback(
+		(extra: Pick<ActionOptions, "failureNotice"> = {}): ActionOptions => ({
+			stage: "download",
+			progress: true,
+			abortedNotice: "下载已取消，已下载分片会保留。",
+			// 失败 / 取消时 staging 中可能已写入部分分片，刷新续传字节与安装记录。
+			onAborted: () => void refresh(),
+			onFailure: () => void refresh(),
+			...extra,
+		}),
+		[refresh],
 	);
 
 	const download = useCallback(
 		(key: BundleKey) => {
-			if (busyRef.current) return;
 			const bundle = BUNDLE_BY_KEY[key];
-			const gatedTarget = expandWithDependencies(bundle).find((target) => target.gated);
-			// 令牌缺失的权威检查在下载器；这里提前拦截只是为了给出可点击「填写令牌」的提示。
-			if (gatedTarget && modelScopeTokenStore.getSnapshot() === "") {
-				setNotice(null);
-				notifyTokenRequired("请填写读取令牌，或改用本地目录导入。");
-				return;
-			}
 			runAction(
 				"downloading",
 				key,
 				async (signal, onProgress) => {
 					// 显式点击「重新下载 / 修复」时强制全量重下请求的 bundle。
-					await installFromModelScope(bundle, { onProgress }, signal, true);
+					await installModelsFromModelScope([bundle], {
+						onProgress,
+						onBundleStart: beginBundle,
+						signal,
+						forceKey: key,
+					});
 					await refresh();
 					return bundle.role === "refine"
 						? `${bundle.name}已安装（含 VAD）。`
 						: `${bundle.name}已安装。`;
 				},
-				{
-					stage: "download",
-					progress: true,
-					abortedNotice: "下载已取消，已下载分片会保留。",
+				downloadActionOptions({
 					// 重新下载在落位前失败时不会动旧模型，明确告知用户仍可使用。
 					failureNotice: recordsRef.current[key] ? "原模型仍可用。" : undefined,
-					onAborted: () => void refresh(),
-					// 失败时 staging 中可能已写入部分分片，刷新续传字节显示。
-					onFailure: () => void refresh(),
-				},
+				}),
 			);
 		},
-		[notifyTokenRequired, refresh, runAction],
+		[beginBundle, downloadActionOptions, refresh, runAction],
 	);
+
+	const installRecommended = useCallback(() => {
+		runAction(
+			"downloading",
+			RECOMMENDED_BUNDLES[0]?.key ?? null,
+			async (signal, onProgress) => {
+				setInstallingRecommended(true);
+				try {
+					await installModelsFromModelScope(RECOMMENDED_BUNDLES, {
+						onProgress,
+						onBundleStart: beginBundle,
+						signal,
+					});
+					await refresh();
+					return "推荐模型已安装，可直接开始字幕。";
+				} finally {
+					setInstallingRecommended(false);
+				}
+			},
+			downloadActionOptions(),
+		);
+	}, [beginBundle, downloadActionOptions, refresh, runAction]);
 
 	const exportModel = useCallback(
 		(key: BundleKey) => {
@@ -393,10 +388,12 @@ export function useModelInstall(options: UseModelInstallOptions = {}): UseModelI
 		progressBundle,
 		busy,
 		busyBundle,
+		installingRecommended,
 		error,
 		notice,
 		quota,
 		download,
+		installRecommended,
 		exportModel,
 		cancelTransfer,
 		importLocal,

@@ -81,7 +81,6 @@ export function ModelBundleDetail({
 					<ToneBadge>{formatBytes(totalBytes(bundle))}</ToneBadge>
 					{record && <ToneBadge tone="success">已安装</ToneBadge>}
 					{active && <ToneBadge tone="warning">当前使用</ToneBadge>}
-					{bundle.gated && <ToneBadge>需令牌</ToneBadge>}
 				</div>
 				<p className="text-sm leading-relaxed text-muted-foreground">
 					{BUNDLE_HINT[bundle.key]}
@@ -323,11 +322,6 @@ export function ModelBundleDetail({
 				</>
 			) : (
 				<div className="flex flex-col gap-3">
-					{bundle.gated && (
-						<p className="rounded-xl border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-							该仓库需要 ModelScope 读取令牌；请在模型列表顶部填写，或改用本地目录导入。
-						</p>
-					)}
 					{pending && (
 						<p className="text-xs text-muted-foreground">
 							已下载 {formatBytes(pending.receivedBytes)} / {formatBytes(pending.totalBytes)}

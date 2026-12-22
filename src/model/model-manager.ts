@@ -21,7 +21,7 @@ import {
 	VOXNEXUS_OFFLINE_BUNDLE,
 	VOXNEXUS_STREAMING_BUNDLE,
 	type VoxNexusRole,
-	expandWithDependencies,
+	expandBundlesWithDependencies,
 	totalBytes,
 } from "@/model/manifest";
 import {
@@ -104,28 +104,32 @@ function modelScopeRecord(bundle: ModelBundle): InstalledModelRecord {
 	};
 }
 
+export interface InstallModelsOptions {
+	onProgress?: ProgressCallbacks["onProgress"];
+	/** 每个目标 bundle（含自动展开的依赖）开始下载前触发。 */
+	onBundleStart?: (bundle: ModelBundle) => void;
+	/** 强制重新安装该 key 对应的已安装 bundle；其余已安装目标仍跳过。 */
+	forceKey?: BundleKey;
+	signal?: AbortSignal;
+}
+
 /**
- * 从 ModelScope 下载并校验 bundle（含前置依赖，已安装依赖跳过）。
+ * 从 ModelScope 批量下载并校验 bundle（按依赖序展开去重，已安装目标跳过）。
  * 下载写入 staging，校验通过后才落位到正式目录并覆盖安装记录；失败/取消保留旧模型与 staging parts。
- * force=true 时重新安装请求的 bundle；gated bundle 的读取令牌由下载器统一从 token store 读取。
  */
-export async function installFromModelScope(
-	bundle: ModelBundle,
-	callbacks: ProgressCallbacks = {},
-	signal?: AbortSignal,
-	force = false,
+export async function installModelsFromModelScope(
+	bundles: readonly ModelBundle[],
+	options: InstallModelsOptions = {},
 ): Promise<InstalledModelRecord[]> {
+	const { forceKey, onBundleStart, onProgress, signal } = options;
 	try {
 		void requestPersist().catch(() => false);
 		const records = await listInstalled();
 		const installed: InstalledModelRecord[] = [];
-		for (const target of expandWithDependencies(bundle)) {
-			const existing = records[target.key];
-			if (existing) {
-				const isRequested = target.key === bundle.key;
-				if (!force || !isRequested) continue;
-			}
-			await downloadModel(target, callbacks, signal);
+		for (const target of expandBundlesWithDependencies(bundles)) {
+			if (records[target.key] && target.key !== forceKey) continue;
+			onBundleStart?.(target);
+			await downloadModel(target, { onProgress }, signal);
 			await promoteStagedModel(target);
 			const record = modelScopeRecord(target);
 			await putInstalledModel(record);

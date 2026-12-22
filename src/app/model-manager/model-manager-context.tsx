@@ -1,19 +1,9 @@
-import {
-	createContext,
-	useCallback,
-	useContext,
-	useMemo,
-	useState,
-	useSyncExternalStore,
-	type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import { useModelInstall, type UseModelInstallResult } from "@/hooks/use-model-install";
 import { useModelSelection } from "@/hooks/use-model-selection";
 import type { BundleKey } from "@/model/manifest";
 import { resolveSelection, type InstalledRecords, type ResolvedSelection } from "@/model/selection";
-
-import { modelManagerFocusStore } from "./model-manager-focus";
 
 export type ModelManagerView = "list" | BundleKey;
 
@@ -44,10 +34,7 @@ export function ModelManagerProvider({ children }: { children: ReactNode }) {
 		setOpen(true);
 		setView("list");
 	}, []);
-	const install = useModelInstall({
-		onOpenManager: openManager,
-		requestFocus: modelManagerFocusStore.request,
-	});
+	const install = useModelInstall();
 	const { selection } = useModelSelection();
 	const resolved = useMemo(
 		() => resolveSelection(selection, install.records),
@@ -91,17 +78,4 @@ export function useModelDialog(): ModelDialogValue {
 	const value = useContext(ModelDialogContext);
 	if (!value) throw new Error("useModelDialog 必须在 ModelManagerProvider 内使用");
 	return value;
-}
-
-/** 一次性聚焦意图：模型管理打开后令牌输入框挂载时消费。 */
-export function useModelManagerFocus(): boolean {
-	return useSyncExternalStore(
-		modelManagerFocusStore.subscribe,
-		modelManagerFocusStore.getSnapshot,
-		modelManagerFocusStore.getServerSnapshot,
-	);
-}
-
-export function consumeModelManagerFocus(): void {
-	modelManagerFocusStore.consume();
 }

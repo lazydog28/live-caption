@@ -7,21 +7,24 @@
 模型按角色分为三类：`streaming`（流式识别）、`refine`（非流式复核）、`vad`（端点检测，所有模型族共用）。
 同一角色可安装多个模型并切换；流式与复核可以跨族组合。共 5 个独立 bundle，可各自安装、删除与降级：
 
-| 模型族           | Bundle key           | 角色      | ModelScope 仓库                                                              | 仓库目录 / 必需文件                                                                         | 约体积       | 说明                                          |
-| ---------------- | -------------------- | --------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------ | --------------------------------------------- |
-| VoxNexus（推荐） | `voxnexus-streaming` | streaming | `voxnexusai/VoxNexus-ASR-zh-28M-v1`                                          | `int8/`：`encoder.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`（3000 条）             | 约 28.25 MiB | Streaming Zipformer2 + RNN-T，int8，gated     |
-| VoxNexus（推荐） | `voxnexus-offline`   | refine    | `voxnexusai/VoxNexus-ASR-zh-28M-v1`                                          | `offline-int8/`：`encoder.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`                | 约 31.88 MiB | 同族 full-context 导出，int8，gated；依赖 VAD |
-| FunASR 经典      | `streaming`          | streaming | `iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx` | `model_quant.onnx`、`decoder_quant.onnx`、`tokens.json`（8404 条）、`am.mvn`、`config.yaml` | 约 227.3 MiB | Paraformer 流式（encoder + decoder）          |
-| FunASR 经典      | `sensevoice`         | refine    | `iic/SenseVoiceSmall-onnx`                                                   | `model_quant.onnx`、`config.yaml`、`am.mvn`、`tokens.json`（约 352KB）                      | 约 230 MiB   | 整段复核，自带标点与 ITN；依赖 VAD            |
-| 通用             | `vad`                | vad       | `iic/speech_fsmn_vad_zh-cn-16k-common-onnx`                                  | `model_quant.onnx`、`config.yaml`、`am.mvn`                                                 | 约 0.5 MiB   | FSMN-VAD 端点检测与切句，所有模型族共用       |
+| 模型族           | Bundle key           | 角色      | ModelScope 仓库                                                              | 仓库目录 / 必需文件                                                                         | 约体积       | 说明                                    |
+| ---------------- | -------------------- | --------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------ | --------------------------------------- |
+| VoxNexus（推荐） | `voxnexus-streaming` | streaming | `hedonist/VoxNexus-ASR-zh-28M-v1`（公开镜像）                                | `int8/`：`encoder.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`（3000 条）             | 约 28.25 MiB | Streaming Zipformer2 + RNN-T，int8      |
+| VoxNexus（推荐） | `voxnexus-offline`   | refine    | `hedonist/VoxNexus-ASR-zh-28M-v1`（公开镜像）                                | `offline-int8/`：`encoder.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`                | 约 31.88 MiB | 同族 full-context 导出，int8；依赖 VAD  |
+| FunASR 经典      | `streaming`          | streaming | `iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx` | `model_quant.onnx`、`decoder_quant.onnx`、`tokens.json`（8404 条）、`am.mvn`、`config.yaml` | 约 227.3 MiB | Paraformer 流式（encoder + decoder）    |
+| FunASR 经典      | `sensevoice`         | refine    | `iic/SenseVoiceSmall-onnx`                                                   | `model_quant.onnx`、`config.yaml`、`am.mvn`、`tokens.json`（约 352KB）                      | 约 230 MiB   | 整段复核，自带标点与 ITN；依赖 VAD      |
+| 通用             | `vad`                | vad       | `iic/speech_fsmn_vad_zh-cn-16k-common-onnx`                                  | `model_quant.onnx`、`config.yaml`、`am.mvn`                                                 | 约 0.5 MiB   | FSMN-VAD 端点检测与切句，所有模型族共用 |
 
 固定事实：
 
-- VoxNexus revision 固定为 commit `99550627df0e9ec343914bf922612a6c3043180e`（`int8/` 与 `offline-int8/` 共用
-  decoder / joiner / tokens 字节）；文件大小与 sha256 以 manifest 为准。
-- VoxNexus 两个 bundle 在 ModelScope 仓库内分别位于 `int8/` 与 `offline-int8/` 子目录；OPFS 按 bundle 的 `dir` 分目录存放，互不覆盖。
+- VoxNexus 使用公开镜像仓库 `hedonist/VoxNexus-ASR-zh-28M-v1`（来源 `voxnexusai/VoxNexus-ASR-zh-28M-v1` commit
+  `99550627df0e9ec343914bf922612a6c3043180e`），revision 固定为 `df89e1a3d5b276e82655cff57055ac285a605811`（`int8/` 与
+  `offline-int8/` 共用 decoder / joiner / tokens 字节）；文件大小与 sha256 以 manifest 为准。
+- VoxNexus 两个 bundle 在镜像仓库内分别位于 `int8/` 与 `offline-int8/` 子目录；OPFS 按 bundle 的 `dir` 分目录存放，互不覆盖。
 - VoxNexus 使用 **VoxNexus ASR Community License 1.0**：非商用免费；商用需在 `voxnexus.ai/community-license/register` 注册并署名。
   模型详情对话框展示许可信息与注册链接。
+- 镜像仓库随附 `LICENSE`、`NOTICE`、`SHA256SUMS` 与来源/许可说明 `README.md`，满足社区许可第 4.1 条的随附义务；
+  `NOTICE` 保持原样不得修改。更新镜像时须同步更新 `revision` 与 manifest 中的文件大小/sha256。
 - FunASR 不需要 sentencepiece `.bpe.model`（ONNX 仓库自带词表）；基础包**没有** `tokens.txt`、**没有** `decoding.yaml`。
 - SenseVoice 自带标点与 ITN（图内 `language` / `textnorm` 条件化），因此**不引入独立标点模型**。
 - VoxNexus 流式/非流式无独立 ITN 保证，文本来自 byte-BPE 词表与图内输出。
@@ -33,9 +36,9 @@
   - 未显式选择或所选模型被删除时按默认偏好回退：流式 `voxnexus-streaming` > `streaming`；复核 `voxnexus-offline` > `sensevoice`。
   - 收音 / 收尾期间禁止切换当前模型或删除模型（模型管理与设置对话框同步禁用），避免热切换会话或截断复核宽限；会话结束后按新选择自动重载。
   - 没有任何流式模型已安装 → 不可开始录音，引导安装。
-- **默认推荐 VoxNexus**：首次安装引导优先推荐 VoxNexus 流式 + 非流式（合计约 60 MiB，另加共用 VAD），FunASR 作为可选经典方案。
-- **gated 下载**：VoxNexus 仓库需要 ModelScope 读取权限 token；未填 token 或鉴权失败时在模型管理对话框提示填写或更新（未填 token 点击下载会通过全局 toast 定位令牌输入框）。token 存储、请求头与错误归一规则见 [model-storage.md](./model-storage.md)。
-- 首次进入**不自动下载**模型，由用户选择「从 ModelScope 下载」或「从本地目录导入」。
+- **默认推荐 VoxNexus**：首次安装引导提供一键安装 VoxNexus 流式 + 非流式 + 共用 VAD（合计约 61 MiB），装完即可直接开始字幕；FunASR 作为可选经典方案。
+- 所有下载源均为 ModelScope 公开仓库；下载与错误归一规则见 [model-storage.md](./model-storage.md)。
+- 首次进入**不自动下载**模型；引导面板提供「一键安装推荐模型」，也可打开模型管理从公开仓库下载其他模型或从本地目录导入。
 
 | 已安装（按当前选择）           | 运行模式                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------- |

@@ -1,8 +1,6 @@
 // ModelScope 分片下载器：resolve 签名地址 → Range 分段并发写 OPFS part →
 // 拼接同时流式校验 sha256 → 删除 parts。
-// 非 gated 仓库只发简单请求（Range 属 CORS 安全头，不加自定义头，credentials 为 omit）；
-// gated 仓库的 resolve 请求与未重定向时的同源后续请求带 Authorization（从 token store 读取），
-// 签名 CDN 请求保持简单请求。
+// 所有仓库均为公开仓库：只发简单请求（Range 属 CORS 安全头，不加自定义头，credentials 为 omit）。
 import { createSHA256 } from "hash-wasm";
 
 import { tapChunks } from "@/lib/streams";
@@ -17,28 +15,15 @@ import {
 	type Segment,
 } from "@/model/plan";
 import { createProgressReporter, type ProgressCallbacks } from "@/model/progress";
-import { modelScopeTokenStore } from "@/storage/modelscope-token";
 
 import { describeError } from "../../workers/ort/errors";
 
 const MAX_ATTEMPTS = 3;
 
-/** gated bundle 的读取令牌；非 gated 恒为 undefined。 */
-function authTokenFor(bundle: ModelBundle): string | undefined {
-	if (!bundle.gated) return undefined;
-	const token = modelScopeTokenStore.getSnapshot();
-	if (token === "") {
-		throw modelError("auth", `${bundle.name} 需要 ModelScope 读取权限 token`);
-	}
-	return token;
-}
-
 interface ResolvedUrl {
 	url: string;
 	/** resolve 的 Range 探测返回 206 时，CDN 支持按 Range 分片。 */
 	rangeSupported: boolean;
-	/** 未重定向（小文件直接 200）：后续请求仍是 ModelScope resolve 端点，gated 时需带 Authorization。 */
-	needsAuth: boolean;
 }
 
 interface SignedUrlSlot {
@@ -81,41 +66,25 @@ function errorDetail(error: unknown): string {
 	return describeError(error);
 }
 
-/** 通过 resolve 端点跟随 302 拿到本次会话的签名 URL，并探测是否支持 Range。
- * gated bundle 的 resolve 请求带 Authorization；若未重定向到跨源签名 CDN（同源），后续 Range 请求也会带。 */
+/** 通过 resolve 端点跟随 302 拿到本次会话的签名 URL，并探测是否支持 Range。 */
 async function resolveSignedUrl(
 	bundle: ModelBundle,
 	spec: ModelFileSpec,
-	authToken: string | undefined,
 	signal?: AbortSignal,
 ): Promise<ResolvedUrl> {
 	const resolveEndpoint = resolveUrl(bundle, spec);
-	const headers: Record<string, string> = { Range: "bytes=0-0" };
-	if (authToken) headers.Authorization = `Bearer ${authToken}`;
 	const response = await fetch(resolveEndpoint, {
-		headers,
+		headers: { Range: "bytes=0-0" },
 		credentials: "omit",
 		redirect: "follow",
 		signal,
 	});
 	const rangeSupported = response.status === 206;
 	await discardBody(response);
-	// 非 gated 仓库的 403 多为 WAF / 限流，不能引导用户填写无意义的 token。
-	if (
-		response.status === 401 ||
-		(bundle.gated && (response.status === 403 || response.status === 404))
-	) {
-		throw modelError(
-			"auth",
-			`resolve ${spec.name} 返回 HTTP ${response.status}${bundle.gated ? "（gated 仓库需要有效的 ModelScope 读取权限 token）" : ""}`,
-		);
-	}
 	if (response.status !== 200 && response.status !== 206) {
 		throw modelError("network", `resolve ${spec.name} 返回 HTTP ${response.status}`);
 	}
-	const sameOrigin = new URL(response.url).origin === new URL(resolveEndpoint).origin;
-	const needsAuth = Boolean(authToken && sameOrigin);
-	return { url: response.url, rangeSupported, needsAuth };
+	return { url: response.url, rangeSupported };
 }
 
 /** 同一文件的并发分段共享一次 resolve；失败时清空以便重试重新 resolve。 */
@@ -123,12 +92,11 @@ async function getSignedUrl(
 	slot: SignedUrlSlot,
 	bundle: ModelBundle,
 	spec: ModelFileSpec,
-	authToken: string | undefined,
 	signal?: AbortSignal,
 ): Promise<ResolvedUrl> {
 	const current = slot.current;
 	if (current) return current;
-	const pending = resolveSignedUrl(bundle, spec, authToken, signal);
+	const pending = resolveSignedUrl(bundle, spec, signal);
 	slot.current = pending;
 	try {
 		return await pending;
@@ -146,7 +114,6 @@ async function downloadSegment(
 	index: number,
 	segment: Segment,
 	slot: SignedUrlSlot,
-	authToken: string | undefined,
 	signal: AbortSignal | undefined,
 	onBytes: (delta: number) => void,
 ): Promise<void> {
@@ -170,13 +137,9 @@ async function downloadSegment(
 		}
 
 		try {
-			const resolved = await getSignedUrl(slot, bundle, spec, authToken, signal);
-			const requestHeaders: Record<string, string> = {
-				Range: `bytes=${segment.start + have}-${segment.end}`,
-			};
-			if (resolved.needsAuth && authToken) requestHeaders.Authorization = `Bearer ${authToken}`;
+			const resolved = await getSignedUrl(slot, bundle, spec, signal);
 			const response = await fetch(resolved.url, {
-				headers: requestHeaders,
+				headers: { Range: `bytes=${segment.start + have}-${segment.end}` },
 				credentials: "omit",
 				signal,
 			});
@@ -232,7 +195,6 @@ async function downloadSegment(
 		} catch (error) {
 			lastError = error;
 			if (signal?.aborted) throw modelError("aborted");
-			if (isModelError(error) && error.code === "auth") throw error;
 			if (error instanceof DOMException && error.name === "QuotaExceededError") {
 				throw modelError("quota", errorDetail(error));
 			}
@@ -328,7 +290,6 @@ export async function downloadModel(
 	callbacks: ProgressCallbacks = {},
 	signal?: AbortSignal,
 ): Promise<void> {
-	const authToken = authTokenFor(bundle);
 	const dir = await getStagingModelDir(bundle, true);
 	const progress = createProgressReporter(
 		totalBytes(bundle),
@@ -359,7 +320,7 @@ export async function downloadModel(
 		const slot: SignedUrlSlot = { current: null };
 		let rangeSupported = true;
 		if (spec.bytes > SINGLE_GET_THRESHOLD) {
-			const resolved = await getSignedUrl(slot, bundle, spec, authToken, signal);
+			const resolved = await getSignedUrl(slot, bundle, spec, signal);
 			rangeSupported = resolved.rangeSupported;
 		}
 		const segments: Segment[] = rangeSupported
@@ -384,16 +345,8 @@ export async function downloadModel(
 		try {
 			await Promise.allSettled(
 				segments.map((segment, index) =>
-					downloadSegment(
-						dir,
-						bundle,
-						spec,
-						index,
-						segment,
-						slot,
-						authToken,
-						fileAbort.signal,
-						(delta) => progress.addBytes(delta),
+					downloadSegment(dir, bundle, spec, index, segment, slot, fileAbort.signal, (delta) =>
+						progress.addBytes(delta),
 					).catch((error: unknown) => {
 						if (failure === undefined) failure = error;
 						fileAbort.abort();

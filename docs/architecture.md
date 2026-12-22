@@ -14,7 +14,7 @@
 - **主题**：全局样式入口为 `src/styles/global.css`（Tailwind 4 + shadcn token）；`Layout.astro` 在 `<head>` 用内联脚本首屏初始化 `.dark` 与 `colorScheme`，读取 `localStorage['theme']`（`light` / `dark` / `system`，默认 `system`）。暗色为视觉设计主轴，运行时跟随系统并支持三态切换。
 - **React island**：只有交互区域挂 React 并通过 `client:load` 等指令水合；静态内容和纯展示 shadcn 组件由 Astro 直接 SSR，不在每个 UI 原语上单独加 `client:*`。
 - **Base UI 组合**：使用 `render` prop 而非 Radix 的 `asChild`；链接样式按钮用 `buttonVariants` 包普通 `<a>`，不要用 `Button render={<a />}`（会保留 `role="button"` 覆盖链接语义）。
-- **用户引导**：使用 `driver.js` 做两段式说明型引导（未装任何流式模型时引导打开模型管理安装模型；引擎就绪后引导选声音来源 → 开始字幕 → 字幕区 → 设置 → 导出），不跨页。每段首次满足条件时自动展示一次，关闭/完成记入 `localStorage`（`live-caption:guided-tour`）；字幕页控制栏提供「使用引导」重看入口。`driver.js` JS 懒加载，CSS 映射到现有 shadcn 暗色/琥珀 token；步骤锚点统一用 `data-tour`，尊重 `prefers-reduced-motion`。
+- **用户引导**：使用 `driver.js` 做两段式说明型引导（未装任何流式模型时在引导面板一键安装 VoxNexus 流式/非流式/VAD 三件套；引擎就绪后引导选声音来源 → 开始字幕 → 字幕区 → 设置 → 导出），不跨页。每段首次满足条件时自动展示一次，关闭/完成记入 `localStorage`（`live-caption:guided-tour`）；字幕页控制栏提供「使用引导」重看入口。`driver.js` JS 懒加载，CSS 映射到现有 shadcn 暗色/琥珀 token；步骤锚点统一用 `data-tour`，尊重 `prefers-reduced-motion`。
 - **界面结构**：单页工作区；模型管理与设置均为 shadcn Dialog 浮层。模型安装 / 下载 / 导出状态挂在应用根部，关闭浮层不中断传输；界面文案以简洁操作为主，解释性内容收进详情或 tooltip。
 - **设置项**：设置对话框分组为字幕显示（行宽、字号、每条行数、自动跟随、纯流式单行最长时长）、模型选择与默认折叠的高级区（VAD 句末静音 / 灵敏度 / 最长单段、VoxNexus 解码 beam / blank penalty、复核宽限）；每项给出推荐默认值并标记当前值，偏离时提示推荐值，底部「恢复推荐默认」只还原可调参数（保留声音来源、软件 AEC 与模型选择）。显示类即时生效；引擎类在收音 / 收尾期间禁用、非会话期间自动重载引擎生效；仅需要重建对应 Worker 的模型 / 参数才纳入重载判定（复核宽限只影响收尾等待，修改不触发重载），无关参数变化不触发重载。
 - **离线约束**：字体、图标与样式自托管或使用系统字体栈，不引 Google Fonts/CDN 外链；应用壳由 Service Worker 预缓存（见 [offline.md](./offline.md)），模型由 OPFS/IndexedDB 保存。
@@ -69,8 +69,8 @@
 | VAD        | FSMN-VAD 在线前端与端点判定，输出确认语音段（`startMs/endMs`）；所有模型族共用                                                                                               |
 | 复核       | 按 arch 的整段复核 runner：SenseVoice CTC 贪心解码 / VoxNexus offline transducer，按段回传定稿文本                                                                           |
 | 字幕       | 三态行模型、切句（单行最长时长 / 可见宽度 / 词边界）、段↔行覆盖、时间戳分配、SRT/VTT/TXT 导出                                                                                |
-| 模型       | 多模型注册表、ModelScope 分片下载（含 gated 读取 token）、校验、staging 落位、OPFS 存取、本地目录导入/导出、删除、当前模型选择                                               |
-| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置、模型选择、ModelScope token）                                                                       |
+| 模型       | 多模型注册表、ModelScope 公开仓库分片下载（VoxNexus 使用公开镜像）、校验、staging 落位、OPFS 存取、本地目录导入/导出、删除、当前模型选择                                     |
+| 存储       | IndexedDB（模型安装记录、目录 handle、最近会话草稿）、localStorage（设置、模型选择、引导已读状态）                                                                           |
 | 离线       | Service Worker 预缓存应用壳、manifest/PWA 安装、离线就绪与更新提示、持久化存储状态                                                                                           |
 | UI         | 实时字幕工作区、模型管理 Dialog（模型族列表 / 模型详情 / 下载进度 / 离线与配额）、设置 Dialog、首次引导（含 driver.js 分步引导）、降级/错误提示、全局 toast（shadcn sonner） |
 
@@ -129,5 +129,5 @@
 ## 质量策略
 
 - **只做端到端手测**，不引入自动化测试体系（不维护 golden 张量、单测或 CI 流水线）。
-- 手工验收以真实浏览器流程为主：模型安装（ModelScope 下载 / gated 令牌 / 本地导入）→ 选择当前流式与复核模型 → 采音 → 字幕三态与复核 → 停止 → 导出/草稿恢复；覆盖降级模式（只装流式模型、无 VAD、未启用复核模型）与跨模型族组合。
+- 手工验收以真实浏览器流程为主：模型安装（首次引导一键安装三件套 / 模型管理公开仓库下载 / 本地导入）→ 选择当前流式与复核模型 → 采音 → 字幕三态与复核 → 停止 → 导出/草稿恢复；覆盖降级模式（只装流式模型、无 VAD、未启用复核模型）与跨模型族组合。
 - 特征前端 / CIF / VoxNexus 解码等纯 TS 模块在开发期可借助临时脚本自检，但不作为仓库测试资产维护。

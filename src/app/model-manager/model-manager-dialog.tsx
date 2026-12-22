@@ -11,7 +11,6 @@ import { memo, useEffect, useRef } from "react";
 import { BUNDLE_HINT, BUNDLE_ICON } from "@/components/bundle-meta";
 import { TransferProgressCard } from "@/components/download-progress";
 import { ModelAlert } from "@/components/model-alert";
-import { ModelScopeTokenField } from "@/components/modelscope-token-field";
 import { OfflineAppStatus } from "@/components/offline-app-status";
 import { ToneBadge } from "@/components/tone-badge";
 import { Button } from "@/components/ui/button";
@@ -25,11 +24,9 @@ import { BUNDLE_BY_KEY, totalBytes, type BundleKey, type ModelBundle } from "@/m
 import { BundleActionIcon } from "./bundle-action-icon";
 import { ModelBundleDetail } from "./model-bundle-detail";
 import {
-	consumeModelManagerFocus,
 	useModelCatalog,
 	useModelDialog,
 	useModelInstallState,
-	useModelManagerFocus,
 	type ModelManagerView,
 } from "./model-manager-context";
 import { useBundleState } from "./use-bundle-state";
@@ -76,7 +73,6 @@ function BundleRow({
 						<span className="text-sm font-medium">{bundle.name}</span>
 						{active && <ToneBadge tone="warning">当前使用</ToneBadge>}
 						{record && !active && <ToneBadge tone="success">已安装</ToneBadge>}
-						{bundle.gated && <ToneBadge>需令牌</ToneBadge>}
 					</div>
 					<p className="mt-0.5 text-xs text-muted-foreground">
 						{ROLE_LABEL[bundle.role]} · {formatBytes(totalBytes(bundle))}
@@ -164,15 +160,9 @@ function ModelList({
 	sessionActive: boolean;
 }) {
 	const { initializing } = useModelCatalog();
-	const focusRequested = useModelManagerFocus();
 
 	return (
 		<div className="flex flex-col gap-4">
-			<ModelScopeTokenField
-				focusRequested={focusRequested}
-				onFocusHandled={consumeModelManagerFocus}
-			/>
-
 			{initializing ? (
 				<p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
 					<Spinner className="size-4" />

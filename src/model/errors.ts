@@ -4,7 +4,6 @@ import { describeError } from "../../workers/ort/errors";
 export type ModelErrorCode =
 	| "unsupported"
 	| "network"
-	| "auth"
 	| "checksum"
 	| "quota"
 	| "aborted"
@@ -26,7 +25,6 @@ export interface ModelError {
 const MESSAGES: Record<ModelErrorCode, string> = {
 	unsupported: "当前浏览器不支持本地模型存储，请使用新版 Chrome / Edge。",
 	network: "下载失败，请检查网络；已下载分片会保留。",
-	auth: "需要 ModelScope 读取令牌，请在模型管理填写或更新。",
 	checksum: "文件校验失败，已删除损坏文件，请重新下载。",
 	quota: "存储空间不足，请清理后重试。",
 	aborted: "操作已取消。",

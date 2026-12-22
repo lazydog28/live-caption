@@ -67,8 +67,6 @@ export interface ModelBundle<R extends FileRole = never> {
 	revision: string;
 	/** 仓库内子目录（同时作为 OPFS 子目录）；FunASR bundle 无此字段。 */
 	dir?: string;
-	/** gated 仓库：下载需 ModelScope 读取权限 token。 */
-	gated?: boolean;
 	/** 前置依赖：安装本 bundle 时自动带上依赖包。 */
 	dependsOn?: BundleKey;
 	license?: BundleLicense;
@@ -227,9 +225,10 @@ export const SENSEVOICE_BUNDLE: ModelBundle<SenseVoiceRole> = {
 	},
 };
 
-const VOXNEXUS_REPO = "voxnexusai/VoxNexus-ASR-zh-28M-v1";
+/** 公开镜像仓库：来自 voxnexusai/VoxNexus-ASR-zh-28M-v1（commit 99550627df0e9ec343914bf922612a6c3043180e）。 */
+const VOXNEXUS_REPO = "hedonist/VoxNexus-ASR-zh-28M-v1";
 /** 固定 commit，保证文件体积与 sha256 可复现。 */
-const VOXNEXUS_REVISION = "99550627df0e9ec343914bf922612a6c3043180e";
+const VOXNEXUS_REVISION = "df89e1a3d5b276e82655cff57055ac285a605811";
 const VOXNEXUS_LICENSE: BundleLicense = {
 	name: "VoxNexus ASR Community License 1.0",
 	url: "https://voxnexus.ai/community-license/register",
@@ -272,7 +271,6 @@ export const VOXNEXUS_STREAMING_BUNDLE: ModelBundle<VoxNexusRole> = {
 	repo: VOXNEXUS_REPO,
 	revision: VOXNEXUS_REVISION,
 	dir: "int8",
-	gated: true,
 	license: VOXNEXUS_LICENSE,
 	files: [
 		{
@@ -297,7 +295,6 @@ export const VOXNEXUS_OFFLINE_BUNDLE: ModelBundle<VoxNexusRole> = {
 	repo: VOXNEXUS_REPO,
 	revision: VOXNEXUS_REVISION,
 	dir: "offline-int8",
-	gated: true,
 	dependsOn: "vad",
 	license: VOXNEXUS_LICENSE,
 	files: [
@@ -347,14 +344,23 @@ export function resolveUrl(bundle: ModelBundle, file: ModelFileSpec): string {
 	return `${MODEL_RESOLVE_BASE}/${bundle.repo}/resolve/${bundle.revision}/${dir}${file.name}`;
 }
 
-/** 按依赖序展开安装列表（依赖在前）。 */
-export function expandWithDependencies(
+function collectWithDependencies(
 	bundle: ModelBundle,
-	seen: Set<BundleKey> = new Set(),
-): readonly ModelBundle[] {
-	if (seen.has(bundle.key)) return [];
+	seen: Set<BundleKey>,
+	result: ModelBundle[],
+): void {
+	if (seen.has(bundle.key)) return;
 	seen.add(bundle.key);
-	if (!bundle.dependsOn) return [bundle];
-	const dependency = BUNDLE_BY_KEY[bundle.dependsOn];
-	return [...expandWithDependencies(dependency, seen), bundle];
+	if (bundle.dependsOn) collectWithDependencies(BUNDLE_BY_KEY[bundle.dependsOn], seen, result);
+	result.push(bundle);
+}
+
+/** 按依赖序展开多个 bundle 并去重（依赖在前）。 */
+export function expandBundlesWithDependencies(
+	bundles: readonly ModelBundle[],
+): readonly ModelBundle[] {
+	const seen = new Set<BundleKey>();
+	const result: ModelBundle[] = [];
+	for (const bundle of bundles) collectWithDependencies(bundle, seen, result);
+	return result;
 }

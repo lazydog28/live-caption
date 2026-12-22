@@ -1,5 +1,10 @@
 import type { DriveStep } from "driver.js";
 
+import { formatBytes } from "@/lib/format";
+import { FAMILY_META, RECOMMENDED_TOTAL_BYTES } from "@/model/catalog";
+
+const RECOMMENDED_SIZE = formatBytes(RECOMMENDED_TOTAL_BYTES);
+
 /** 引导步骤锚点：组件写 data-tour，步骤用选择器定位，避免拼写漂移。 */
 export const TOUR_ANCHORS = {
 	onboardingPanel: "onboarding-panel",
@@ -24,23 +29,22 @@ export function buildInstallSteps(): DriveStep[] {
 			element: tourSelector(TOUR_ANCHORS.onboardingPanel),
 			popover: {
 				title: "欢迎使用实时字幕",
-				description:
-					"先在浏览器本地安装语音模型。推荐 VoxNexus 轻量族，约 60 MB；模型与音频都只在本机处理。",
+				description: `先在浏览器本地安装语音模型。推荐 ${FAMILY_META.voxnexus.title}（流式 + 非流式复核 + VAD，共 ${RECOMMENDED_SIZE}）；模型与音频都只在本机处理。`,
 			},
 		},
 		{
 			element: tourSelector(TOUR_ANCHORS.onboardingInstall),
 			popover: {
-				title: "安装模型",
+				title: "一键安装推荐模型",
 				description:
-					"打开模型管理，从 ModelScope 下载或从本地目录导入。VoxNexus 需要填写 ModelScope 读取令牌。",
+					"点击后自动下载 VoxNexus 非流式复核（含 VAD）与流式模型；安装完成即可直接开始字幕，无需再手动配置。",
 			},
 		},
 		{
 			element: tourSelector(TOUR_ANCHORS.modelsLink),
 			popover: {
 				title: "随时管理模型",
-				description: "顶部「模型」可随时打开模型管理，切换、导出或删除模型。",
+				description: "顶部「模型」可随时打开模型管理，切换、导出、删除模型或从本地目录导入。",
 			},
 		},
 	];
