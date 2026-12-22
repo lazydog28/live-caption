@@ -21,7 +21,7 @@
   decoder / joiner / tokens 字节）；文件大小与 sha256 以 manifest 为准。
 - VoxNexus 两个 bundle 在 ModelScope 仓库内分别位于 `int8/` 与 `offline-int8/` 子目录；OPFS 按 bundle 的 `dir` 分目录存放，互不覆盖。
 - VoxNexus 使用 **VoxNexus ASR Community License 1.0**：非商用免费；商用需在 `voxnexus.ai/community-license/register` 注册并署名。
-  模型管理卡片展示许可信息与注册链接。
+  模型详情对话框展示许可信息与注册链接。
 - FunASR 不需要 sentencepiece `.bpe.model`（ONNX 仓库自带词表）；基础包**没有** `tokens.txt`、**没有** `decoding.yaml`。
 - SenseVoice 自带标点与 ITN（图内 `language` / `textnorm` 条件化），因此**不引入独立标点模型**。
 - VoxNexus 流式/非流式无独立 ITN 保证，文本来自 byte-BPE 词表与图内输出。
@@ -29,18 +29,19 @@
 ## 模型选择、安装与降级
 
 - **按角色选择**：当前流式模型与当前复核模型分别选择，VAD 共用；允许跨族组合（如 VoxNexus 流式 + SenseVoice 复核）。
-  - 选择保存在 localStorage；用户在模型管理或字幕设置中显式选择后记住该选择。
+  - 选择保存在 localStorage；用户在模型管理对话框或设置对话框的模型列表区显式选择后记住该选择。
   - 未显式选择或所选模型被删除时按默认偏好回退：流式 `voxnexus-streaming` > `streaming`；复核 `voxnexus-offline` > `sensevoice`。
+  - 收音 / 收尾期间禁止切换当前模型或删除模型（模型管理与设置对话框同步禁用），避免热切换会话或截断复核宽限；会话结束后按新选择自动重载。
   - 没有任何流式模型已安装 → 不可开始录音，引导安装。
 - **默认推荐 VoxNexus**：首次安装引导优先推荐 VoxNexus 流式 + 非流式（合计约 60 MiB，另加共用 VAD），FunASR 作为可选经典方案。
-- **gated 下载**：VoxNexus 仓库需要 ModelScope 读取权限 token；未填 token 或鉴权失败时在模型管理/引导页提示填写或更新（未填 token 点击下载会通过全局 toast 定位令牌输入框）。token 存储、请求头与错误归一规则见 [model-storage.md](./model-storage.md)。
+- **gated 下载**：VoxNexus 仓库需要 ModelScope 读取权限 token；未填 token 或鉴权失败时在模型管理对话框提示填写或更新（未填 token 点击下载会通过全局 toast 定位令牌输入框）。token 存储、请求头与错误归一规则见 [model-storage.md](./model-storage.md)。
 - 首次进入**不自动下载**模型，由用户选择「从 ModelScope 下载」或「从本地目录导入」。
 
 | 已安装（按当前选择）           | 运行模式                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------- |
 | 流式 + VAD + 复核              | 完整双轨：流式临时字 + VAD 真实切段 + 复核定稿（标点/规整取决于复核模型） |
 | 流式 + VAD（无复核或关闭复核） | 按真实端点切句，但无复核                                                  |
-| 仅流式                         | 单流式降级：按 7s / final 硬切，无 VAD、无复核                            |
+| 仅流式                         | 单流式降级：按单行最长时长（默认 7s）/ final 硬切，无 VAD、无复核         |
 | 无流式                         | 不可开始录音，引导安装                                                    |
 
 - 复核模型前置依赖 VAD 包（没有 VAD 段就没有复核窗口）；从 ModelScope 下载复核 bundles 时自动带上 VAD 包，本地目录导入需先单独导入 VAD 包。
@@ -78,7 +79,7 @@
   其中 `processed_lens` 由模型图内自增，JS 不得自行改写。
 - **EOF 补静音**：流式导出使用分块前瞻，结束前必须追加 **1.5s 静音**（24000 采样 @16k）再 `inputFinished`，
   按同一条件排空剩余窗口，避免尾字被扣留。VAD 只接收真实 PCM 帧与 final 标记，不接收合成静音；最终快照覆盖到真实音频终点。
-- **解码**：`modified_beam_search`，`max_active_paths=4`、`blank_penalty=0.6`；初始假设 `ys=[-1,0]`；
+- **解码**：`modified_beam_search`，默认 `max_active_paths=4`、`blank_penalty=0.6`（设置可调，范围 1–8 / 0–2；流式与离线复核共用，Worker init 时钳制兜底）；初始假设 `ys=[-1,0]`；
   decoder 无状态，输出按 context 跨帧缓存（流式与离线 runner 共用同一 transducer 实例）；每帧对全部假设批量执行 joiner，对 `beam × vocab` 取 top-k，相同 token 序列按 log-add-exp 合并；
   最终择优按长度归一化 `log_prob / ys.length`，输出时剥离前缀 context_size 个 token。
   流式每窗口输出当前最优假设的未提交文本**快照**（`replace` 语义，允许在流式行修订）；
@@ -87,11 +88,12 @@
 - **文本还原**：`tokens.txt` 为 `token id` 行格式（byte-BPE，`<0xNN>` 字节回退 + `▁` 词首）；流式快照用流式 UTF-8 解码丢弃末尾未完成字节，
   提交段按 token 时间戳切片后若停在 UTF-8 字符中间，将未完成字节 token 留给下一段（不输出替换符）；离线复核与 EOF 快照丢弃末尾不完整字节；还原后去除 CJK 之间空格与标点前空格。
 - **常量与校验**：ort-web 无法读取 ONNX 自定义 metadata，因此 `T=109`、`shift=96`、`context_size=2`、`vocab_size=3000`、
-  声学解码参数以常量落地，并在 init 时用图签名校验（`x` 第二维、`y` 第二维、joiner 末维与词表数等）。
+  声学解码参数默认值以常量落地（可被设置覆盖），并在 init 时用图签名校验（`x` 第二维、`y` 第二维、joiner 末维与词表数等）。
 
 ### VAD（同流式 Worker）
 
 - FSMN-VAD 在线前端 + 图内多层 cache + 端点判定状态机；输出确认语音段 `{segmentId, startMs, endMs}`（stop 时含未闭合尾段）。
+- 端点参数可由设置覆盖（默认与上游 config.yaml 一致）：`max_end_silence_time` 800ms（300–3000）、`speech_noise_thres` 0.6（0.2–0.9）、`max_single_segment_time` 60s（10–60s；上限与精修复核 60s PCM 窗口绑定，不开放更大值）。
 - VAD 与流式推理共用同一个 Worker 消息循环与 ort 运行时，避免长段复核阻塞端点检测；与流式模型族无关，所有族共用。
 
 ### 非流式复核（精修 Worker）
@@ -100,14 +102,14 @@
 - **SenseVoice**：整段前端与 FunASR 流式特征同源；CTC 贪心解码；图内前置固定 query，输出长度相对输入有固定偏移，超出有效帧的直接截断；
   图内条件固定 `language = zh`、`textnorm = withitn`（中文 + ITN）；词表拼接跳过 `<|...|>` 特殊标记、`▁` 转空格、整序列拼接后 trim。
 - **VoxNexus 非流式**：同一 VoxNexus fbank 前端整段提取（flush=true），encoder 输入 `x` + `x_lens`，输出按 `encoder_out_lens` 截断；
-  复用同一 modified beam search（`max_active_paths=4`、`blank_penalty=0.6`）与 byte-BPE 文本还原；片段极短或 0 帧返回空串。
+  复用同一 modified beam search（`max_active_paths` / `blank_penalty` 与流式共用设置，默认 4 / 0.6）与 byte-BPE 文本还原；片段极短或 0 帧返回空串。
   它是 full-context 导出，显存/内存随段长增长；只用于 VAD 切出的短句段，不用于整段长录音重识别。
 - 复核结果携带段边界回主线程，由字幕状态机按「覆盖不变式」改写 `committed` 行（见 [architecture.md](./architecture.md)）。
 
 ## 关键风险与兜底
 
 - **量化算子覆盖**：int8 图个别算子可能 WASM 缺失；建立 session 失败时错误信息带算子/阶段细节，并预留 fp32 导出兜底路径。
-- **性能**：int8 在 WASM 上不一定比 fp32 快，以 Bench 页实测为准；VoxNexus 流式每 0.96s 一次 encoder + 逐帧 decoder/joiner，
+- **性能**：int8 在 WASM 上不一定比 fp32 快，以目标设备实测为准；VoxNexus 流式每 0.96s 一次 encoder + 逐帧 decoder/joiner，
   首字延迟约 1.1s（受 109 帧窗口约束）。
 - **图签名来源**：输入/输出与配置以真实模型校验为准（不凭模板臆测）；VoxNexus 模型 revision 固定。
 - **VoxNexus 成熟度与许可**：较新的模型与社区许可（商用注册 + 署名）；标点/ITN 行为与 SenseVoice 不同，以实际听感验收。

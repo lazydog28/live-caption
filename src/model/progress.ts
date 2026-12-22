@@ -6,6 +6,16 @@ export interface ProgressCallbacks {
 	onProgress?: (progress: DownloadProgress) => void;
 }
 
+/** 已下载字节占比（0–100 整数）；下载进度条与顶栏百分比共用。 */
+export function progressPercent(
+	progress: Pick<DownloadProgress, "receivedBytes" | "totalBytes">,
+): number {
+	return Math.min(
+		100,
+		Math.round((progress.receivedBytes / Math.max(1, progress.totalBytes)) * 100),
+	);
+}
+
 export interface ProgressReporter {
 	setFile(name: string, index: number): void;
 	addBytes(delta: number): void;

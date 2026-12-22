@@ -6,6 +6,8 @@ export interface LocalStorageStoreOptions<T> {
 	fallback: T;
 	parse: (raw: string | null) => T;
 	serialize: (value: T) => string;
+	/** 写入前归一化缓存值与持久化值；省略时按原值写入。 */
+	normalize?: (value: T) => T;
 }
 
 export interface LocalStorageStore<T> {
@@ -20,7 +22,7 @@ export interface LocalStorageStore<T> {
 export function createLocalStorageStore<T>(
 	options: LocalStorageStoreOptions<T>,
 ): LocalStorageStore<T> {
-	const { key, eventName, fallback, parse, serialize } = options;
+	const { key, eventName, fallback, parse, serialize, normalize } = options;
 	let cached: T | null = null;
 
 	const read = (): T => {
@@ -52,9 +54,10 @@ export function createLocalStorageStore<T>(
 	};
 
 	const write = (value: T): void => {
-		cached = value;
+		const next = normalize ? normalize(value) : value;
+		cached = next;
 		try {
-			localStorage.setItem(key, serialize(value));
+			localStorage.setItem(key, serialize(next));
 		} catch {
 			// 隐私模式或配额异常时仅保留本次会话内存值。
 		}

@@ -26,8 +26,8 @@ export function SignatureTable({
 	signatures: SessionSignatures;
 }) {
 	return (
-		<div className="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-muted/20 p-3">
-			<h4 className="text-sm font-medium">{title}</h4>
+		<div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
+			<h4 className="text-xs font-medium">{title}</h4>
 			<SignatureRow label="输入" items={signatures.inputs} />
 			<SignatureRow label="输出" items={signatures.outputs} />
 		</div>

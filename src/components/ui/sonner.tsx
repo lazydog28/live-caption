@@ -44,6 +44,7 @@ export function Toaster(props: ToasterProps) {
 		<Sonner
 			theme={theme}
 			className="toaster group"
+			containerAriaLabel="通知"
 			icons={{
 				success: <CircleCheckIcon className="size-4" />,
 				info: <InfoIcon className="size-4" />,
@@ -53,6 +54,7 @@ export function Toaster(props: ToasterProps) {
 			}}
 			style={TOASTER_STYLE}
 			toastOptions={{
+				closeButtonAriaLabel: "关闭通知",
 				classNames: {
 					toast: "cn-toast",
 				},

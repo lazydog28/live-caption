@@ -9,27 +9,16 @@ const POPOVER_CLASS = "lc-tour-popover";
 export interface UseGuidedTourStateResult {
 	installSeen: boolean;
 	mainSeen: boolean;
-	markSeen: (phase: GuidedTourPhase) => void;
 }
 
 export function useGuidedTourState(): UseGuidedTourStateResult {
 	const state = useLocalStorageStore(guidedTourStore);
-
-	return {
-		installSeen: state.installSeen,
-		mainSeen: state.mainSeen,
-		markSeen: markGuidedTourSeen,
-	};
+	return { installSeen: state.installSeen, mainSeen: state.mainSeen };
 }
 
 export interface StartTourOptions {
 	phase: GuidedTourPhase;
 	steps: DriveStep[];
-}
-
-export interface UseDriverTourResult {
-	startTour: (options: StartTourOptions) => void;
-	stopTour: () => void;
 }
 
 function buildTourConfig(
@@ -66,17 +55,16 @@ function buildTourConfig(
 	};
 }
 
-/** driver.js 生命周期：懒加载 JS、按需创建实例、卸载清理、关闭后持久化已看状态。 */
-export function useDriverTour(): UseDriverTourResult {
+/**
+ * driver.js 生命周期：懒加载 JS、按需创建实例、卸载清理、关闭后持久化已看状态。
+ * 返回的回调引用稳定，可在消费方直接作为 effect 依赖（单个实例由调用方持有）。
+ */
+export function useDriverTour(): {
+	startTour: (options: StartTourOptions) => void;
+} {
 	const driverRef = useRef<Driver | null>(null);
 	const sequenceRef = useRef(0);
 	const unmountedRef = useRef(false);
-
-	const stopTour = useCallback(() => {
-		sequenceRef.current += 1;
-		driverRef.current?.destroy();
-		driverRef.current = null;
-	}, []);
 
 	const startTour = useCallback(({ phase, steps }: StartTourOptions) => {
 		const sequence = ++sequenceRef.current;
@@ -110,5 +98,5 @@ export function useDriverTour(): UseDriverTourResult {
 		};
 	}, []);
 
-	return { startTour, stopTour };
+	return { startTour };
 }

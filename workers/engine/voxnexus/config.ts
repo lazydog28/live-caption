@@ -3,6 +3,13 @@
 // 因此 T / decode_chunk_len / context_size / vocab_size 以常量落地，并用图签名校验一致性。
 import type { SessionSignatures, TensorSignature } from "../../ort/session.ts";
 import { indexSignatures, requireInput, requireOutput } from "../../ort/signatures.ts";
+import type { VoxNexusDecodeTuning } from "../protocol.ts";
+import {
+	clampTuningRange,
+	DECODE_BEAM_WIDTH_RANGE,
+	DECODE_BLANK_PENALTY_RANGE,
+	TUNING_DEFAULTS,
+} from "../tuning.ts";
 import { VOXNEXUS_FEATURE_DIM } from "./frontend.ts";
 import type { TransducerConfig } from "./transducer.ts";
 
@@ -16,8 +23,8 @@ export const VOXNEXUS_FRAME_MS = 10;
 export const VOXNEXUS_SEGMENT_TAIL_MS = 500;
 /** EOF 前补的静音采样数：1.5s @16k。 */
 export const VOXNEXUS_EOF_SILENCE_SAMPLES = 24_000;
-export const VOXNEXUS_MAX_ACTIVE_PATHS = 4;
-export const VOXNEXUS_BLANK_PENALTY = 0.6;
+export const VOXNEXUS_MAX_ACTIVE_PATHS = TUNING_DEFAULTS.decodeBeamWidth;
+export const VOXNEXUS_BLANK_PENALTY = TUNING_DEFAULTS.decodeBlankPenalty;
 export const VOXNEXUS_BLANK_ID = 0;
 export const VOXNEXUS_UNK_ID = 2;
 export const VOXNEXUS_CONTEXT_SIZE = 2;
@@ -34,6 +41,21 @@ export const VOXNEXUS_TRANSDUCER_CONFIG: TransducerConfig = {
 	blankId: VOXNEXUS_BLANK_ID,
 	unkId: VOXNEXUS_UNK_ID,
 };
+
+/** 用设置项覆盖 VoxNexus 解码参数；未提供 tuning 或值非法时沿用默认值，Worker 侧再做一次钳制兜底。 */
+export function withVoxNexusDecodeTuning(
+	base: TransducerConfig,
+	tuning?: VoxNexusDecodeTuning,
+): TransducerConfig {
+	if (!tuning) return base;
+	const maxActivePaths = Number.isFinite(tuning.maxActivePaths)
+		? clampTuningRange(Math.round(tuning.maxActivePaths), DECODE_BEAM_WIDTH_RANGE)
+		: base.maxActivePaths;
+	const blankPenalty = Number.isFinite(tuning.blankPenalty)
+		? clampTuningRange(tuning.blankPenalty, DECODE_BLANK_PENALTY_RANGE)
+		: base.blankPenalty;
+	return { ...base, maxActivePaths, blankPenalty };
+}
 
 /** 流式 encoder 元数据（用于校验 cache 形状与层数；共 12 层）。 */
 const ENCODER_DIMS = [192, 256, 256, 256, 256, 256] as const;

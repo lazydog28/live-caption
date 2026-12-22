@@ -4,31 +4,79 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import type { StreamingSnapshot } from "@/caption/model";
 import type { CaptionLine } from "@/caption/types";
+import { ToneBadge } from "@/components/tone-badge";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/ui/empty";
+import type { CaptionFontSize } from "@/storage/settings";
 
 export interface CaptionViewProps {
 	lines: CaptionLine[];
 	streaming: StreamingSnapshot;
+	fontSize: CaptionFontSize;
+	rowsPerItem: number;
+	autoFollow: boolean;
 }
 
 /** 距底小于该阈值视为跟随实时边缘；用户上滚读历史时不强行拉回。 */
 const STICKY_THRESHOLD_PX = 80;
 
-const CaptionRow = memo(function CaptionRow({ line }: { line: CaptionLine }) {
+interface RowSizeClasses {
+	finalized: string;
+	committed: string;
+}
+
+/** 显式类名映射，避免动态拼接 Tailwind 类被 purge。 */
+const ROW_SIZE_CLASSES: Readonly<Record<CaptionFontSize, RowSizeClasses>> = {
+	small: { finalized: "text-sm", committed: "text-xs" },
+	standard: { finalized: "text-base", committed: "text-sm" },
+	large: { finalized: "text-lg", committed: "text-base" },
+	xlarge: { finalized: "text-xl", committed: "text-lg" },
+};
+
+const STREAMING_SIZE_CLASSES: Readonly<Record<CaptionFontSize, string>> = {
+	small: "text-[clamp(1.25rem,4cqi,2rem)]",
+	standard: "text-[clamp(1.5rem,5cqi,2.6rem)]",
+	large: "text-[clamp(1.75rem,5.5cqi,3.1rem)]",
+	xlarge: "text-[clamp(2rem,6cqi,3.6rem)]",
+};
+
+function lineClampClass(rowsPerItem: number): string {
+	if (rowsPerItem === 1) return "line-clamp-1";
+	if (rowsPerItem === 3) return "line-clamp-3";
+	return "line-clamp-2";
+}
+
+const CaptionRow = memo(function CaptionRow({
+	line,
+	fontSize,
+	rowsPerItem,
+}: {
+	line: CaptionLine;
+	fontSize: CaptionFontSize;
+	rowsPerItem: number;
+}) {
+	const size = ROW_SIZE_CLASSES[fontSize];
+	const clamp = lineClampClass(rowsPerItem);
 	return (
 		<li
 			data-state={line.state}
 			aria-live={line.state === "finalized" ? "off" : undefined}
 			className={
 				line.state === "finalized"
-					? "line-clamp-2 animate-in text-[0.95rem] leading-relaxed text-foreground/90 duration-700 fade-in"
-					: "line-clamp-2 text-sm leading-relaxed text-muted-foreground"
+					? `${clamp} animate-in text-balance text-foreground/90 duration-500 fade-in ${size.finalized} leading-relaxed`
+					: `${clamp} leading-relaxed text-muted-foreground ${size.committed}`
 			}
 		>
 			{line.text}
 			{line.unverified && (
-				<span className="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 align-middle text-[10px] font-normal text-amber-600 dark:text-amber-400">
+				<ToneBadge tone="warning" className="ml-1.5 h-4 px-1 align-middle text-[10px]">
 					未复核
-				</span>
+				</ToneBadge>
 			)}
 		</li>
 	);
@@ -38,7 +86,13 @@ const CaptionRow = memo(function CaptionRow({ line }: { line: CaptionLine }) {
  * 三态字幕视图：全高滚动列表 + 当前流式大字（琥珀高亮）。
  * sticky-bottom：距底 <80px 时任何变化滚到底；上滚后停止跟随，回底恢复。
  */
-export function CaptionView({ lines, streaming }: CaptionViewProps) {
+export function CaptionView({
+	lines,
+	streaming,
+	fontSize,
+	rowsPerItem,
+	autoFollow,
+}: CaptionViewProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickyRef = useRef(true);
 	const committed = useMemo(() => lines.filter((line) => line.state !== "streaming"), [lines]);
@@ -46,9 +100,9 @@ export function CaptionView({ lines, streaming }: CaptionViewProps) {
 
 	useLayoutEffect(() => {
 		const element = scrollRef.current;
-		if (!element || !stickyRef.current) return;
+		if (!element || !autoFollow || !stickyRef.current) return;
 		element.scrollTop = element.scrollHeight;
-	}, [lines, streaming]);
+	}, [lines, streaming, autoFollow]);
 
 	const handleScroll = () => {
 		const element = scrollRef.current;
@@ -65,30 +119,34 @@ export function CaptionView({ lines, streaming }: CaptionViewProps) {
 			role="log"
 			aria-live="polite"
 			aria-relevant="additions"
-			className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border bg-card/60 p-4 shadow-sm ring-1 ring-foreground/5 sm:p-6"
+			className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border bg-card/60 p-5 shadow-sm ring-1 ring-foreground/5 backdrop-blur sm:p-7"
 		>
 			{empty ? (
-				<div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
-					<div className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-						<CaptionsIcon className="size-5" />
-					</div>
-					<div className="space-y-1">
-						<p className="text-sm font-medium">准备就绪，等待开始</p>
-						<p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-							选择声音来源后点击「开始字幕」。说话或播放时这里会实时滚动显示字幕，
-							句末停顿后自动补全标点与数字。
-						</p>
-					</div>
-				</div>
+				<Empty className="flex-1 border-0 p-0">
+					<EmptyHeader>
+						<EmptyMedia
+							variant="icon"
+							className="size-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400"
+						>
+							<CaptionsIcon className="size-6" />
+						</EmptyMedia>
+						<EmptyTitle className="text-base font-semibold">准备就绪</EmptyTitle>
+						<EmptyDescription className="text-sm">
+							选择声音来源，点击「开始字幕」。
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
 			) : (
-				<ol className="flex flex-col gap-2">
+				<ol className="flex flex-col gap-2.5">
 					{committed.map((line) => (
-						<CaptionRow key={line.id} line={line} />
+						<CaptionRow key={line.id} line={line} fontSize={fontSize} rowsPerItem={rowsPerItem} />
 					))}
 				</ol>
 			)}
 			{streaming.text !== "" && (
-				<p className="mt-3 [font-size:clamp(1.5rem,5cqi,2.5rem)] leading-snug font-medium tracking-tight text-balance text-amber-600 dark:text-amber-400">
+				<p
+					className={`mt-4 leading-snug font-medium tracking-tight text-balance text-amber-600 dark:text-amber-400 ${STREAMING_SIZE_CLASSES[fontSize]}`}
+				>
 					{streaming.text}
 				</p>
 			)}

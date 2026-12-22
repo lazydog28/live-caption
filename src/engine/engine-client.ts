@@ -37,8 +37,8 @@ function connectPort(
 					amMvn: input.amMvn,
 					configYaml: input.configYaml,
 					vad: input.vad ? { configYaml: input.vad.configYaml, amMvn: input.vad.amMvn } : null,
+					tuning: input.tuning,
 					ortBase,
-					numThreads: input.numThreads,
 				};
 				port.postMessage(command, buffers);
 				return buffers;
@@ -55,8 +55,8 @@ function connectPort(
 				buffers,
 				tokens: input.tokens,
 				vad: input.vad ? { configYaml: input.vad.configYaml, amMvn: input.vad.amMvn } : null,
+				tuning: input.tuning,
 				ortBase,
-				numThreads: input.numThreads,
 			};
 			port.postMessage(command, buffers);
 			return buffers;

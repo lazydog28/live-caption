@@ -56,7 +56,7 @@ export function ThemeToggle() {
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
-				render={<Button variant="outline" size="icon" aria-label="切换主题" title="切换主题" />}
+				render={<Button variant="ghost" size="icon" aria-label="切换主题" title="切换主题" />}
 			>
 				<TriggerIcon />
 			</DropdownMenuTrigger>

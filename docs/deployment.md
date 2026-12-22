@@ -29,7 +29,7 @@
   - Worker 内：`await import(/* @vite-ignore */ new URL("ort.wasm.min.mjs", ortBase).href)`，并设 `env.wasm.wasmPaths = ortBase`。
   - npm 包只提供类型（`typeof import("onnxruntime-web/wasm")`）与拷贝源；拷贝脚本断言包版本与文件字节数一致。
   - `ortBase` 由主线程按 `document.baseURI` 算好，随 init 消息传入 Worker（Worker 不读 `import.meta.env`）。
-- 多线程参数：非 `crossOriginIsolated` 时 `numThreads` 强制为 1；隔离环境下默认取 `min(4, ceil(hardwareConcurrency / 2))`；init 可显式指定 `numThreads`（Bench 用于 1/2/4 对比），`ready` 事件回报生效值与隔离状态。
+- 多线程参数：非 `crossOriginIsolated` 时 `numThreads` 强制为 1；隔离环境下默认取 `min(4, ceil(hardwareConcurrency / 2))`；`ready` 事件回报生效值与隔离状态。
 
 ## 开发与预览验证
 

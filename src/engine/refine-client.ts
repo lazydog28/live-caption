@@ -35,7 +35,6 @@ function connectPort(
 					amMvn: input.amMvn,
 					configYaml: input.configYaml,
 					ortBase,
-					numThreads: input.numThreads,
 				};
 				port.postMessage(command, [modelBuffer]);
 				return [modelBuffer];
@@ -50,8 +49,8 @@ function connectPort(
 				arch: "voxnexus-offline",
 				buffers,
 				tokens: input.tokens,
+				decode: input.decode,
 				ortBase,
-				numThreads: input.numThreads,
 			};
 			port.postMessage(command, buffers);
 			return buffers;

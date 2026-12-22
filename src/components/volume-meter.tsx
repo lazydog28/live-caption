@@ -50,9 +50,9 @@ export function VolumeMeter({ analyser, active }: VolumeMeterProps) {
 	}, [analyser, active]);
 
 	return (
-		<div className="flex w-full flex-col gap-1.5">
-			<div className="flex items-center justify-between gap-2 text-[11px]">
-				<span className="text-muted-foreground">实时电平</span>
+		<div className="flex w-full flex-col gap-1">
+			<div className="flex items-center justify-between gap-2 text-[10px] leading-none">
+				<span className="text-muted-foreground">电平</span>
 				<span ref={dbRef} className="font-mono text-muted-foreground">
 					—
 				</span>
@@ -64,7 +64,7 @@ export function VolumeMeter({ analyser, active }: VolumeMeterProps) {
 				aria-valuemin={0}
 				aria-valuemax={100}
 				aria-valuenow={0}
-				className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+				className="h-1 w-full overflow-hidden rounded-full bg-muted"
 			>
 				<div
 					ref={fillRef}

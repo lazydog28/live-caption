@@ -322,7 +322,7 @@ export const BUNDLE_BY_KEY: Readonly<Record<BundleKey, ModelBundle>> = {
 	"voxnexus-offline": VOXNEXUS_OFFLINE_BUNDLE,
 };
 
-/** 注册表顺序的唯一真源：VoxNexus 推荐置顶；BUNDLES 与 BUNDLE_KEYS 都由它派生。 */
+/** 注册表顺序的唯一真源：VoxNexus 推荐置顶；BUNDLE_KEYS 由它派生。 */
 const BUNDLE_KEY_ORDER = [
 	"voxnexus-streaming",
 	"voxnexus-offline",
@@ -332,8 +332,6 @@ const BUNDLE_KEY_ORDER = [
 ] as const satisfies readonly BundleKey[];
 
 export const BUNDLE_KEYS: readonly BundleKey[] = BUNDLE_KEY_ORDER;
-
-export const BUNDLES: readonly ModelBundle[] = BUNDLE_KEY_ORDER.map((key) => BUNDLE_BY_KEY[key]);
 
 export function requiredFiles(bundle: ModelBundle): readonly string[] {
 	return bundle.files.filter((file) => file.required).map((file) => file.name);

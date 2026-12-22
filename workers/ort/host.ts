@@ -105,8 +105,6 @@ export function createSessionAdapter(ort: OrtModule, session: OrtSession): Infer
 export interface OrtLoadSpec {
 	/** 主线程算好的 `…/ort/` 绝对 URL（既用于 import 入口，也用作 wasmPaths）。 */
 	ortBase: string;
-	/** 显式设置 ort.env.wasm.numThreads；缺省用 ort 默认。 */
-	numThreads?: number;
 	/** 模型字节，按角色顺序；每个 buffer 建一个 session（顺序即 init 帧的 wire 契约）。 */
 	buffers: readonly ArrayBuffer[];
 	/** 签名校验（抛错 → invalid-model，已建 session 全部回收）。 */
@@ -148,7 +146,6 @@ export async function loadOrtSessions(spec: OrtLoadSpec): Promise<OrtSessions> {
 		const url = new URL("ort.wasm.min.mjs", spec.ortBase).href;
 		ort = await (spec.importOrt ?? importOrtModule)(url);
 		ort.env.wasm.wasmPaths = spec.ortBase;
-		if (spec.numThreads !== undefined) ort.env.wasm.numThreads = spec.numThreads;
 	} catch (error) {
 		throw new OrtHostError("wasm-load", describeError(error));
 	}

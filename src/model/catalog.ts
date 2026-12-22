@@ -15,19 +15,18 @@ export const FAMILY_META: Readonly<Record<BundleFamily, ModelFamilyMeta>> = {
 		key: "voxnexus",
 		title: "VoxNexus 轻量族",
 		badge: "推荐",
-		description:
-			"28M 参数 Zipformer2 + RNN-T：流式约 28MiB、非流式约 32MiB，共用 FSMN-VAD；需在 ModelScope 填写读取令牌。",
+		description: "轻量推荐；流式约 28 MiB、复核约 32 MiB，需 ModelScope 令牌。",
 	},
 	funasr: {
 		key: "funasr",
 		title: "FunASR 经典族",
 		badge: "可选",
-		description: "Paraformer 流式 + SenseVoiceSmall 复核（自带标点与 ITN）；体积较大但链路成熟。",
+		description: "经典方案；体积较大，无需令牌。",
 	},
 	shared: {
 		key: "shared",
 		title: "通用组件",
-		description: "所有模型族共用。",
+		description: "所有模型共用。",
 	},
 };
 

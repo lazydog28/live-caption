@@ -11,7 +11,6 @@ import {
 } from "@/model/local-import";
 import {
 	BUNDLE_BY_KEY,
-	BUNDLES,
 	type BundleKey,
 	type FileRole,
 	type ModelBundle,
@@ -45,7 +44,6 @@ import {
 } from "@/storage/model-store";
 
 export type { BundleKey, ExportResult, ModelBundle };
-export { BUNDLE_BY_KEY, BUNDLES };
 
 export interface PendingDownload {
 	receivedBytes: number;

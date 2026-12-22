@@ -8,7 +8,6 @@ import type { SessionSignatures } from "./session.ts";
 
 export interface OrtInitBase {
 	ortBase: string;
-	numThreads?: number;
 	buffers: readonly ArrayBuffer[];
 }
 
@@ -70,17 +69,8 @@ export class OrtWorkerHost<TParsed, TSession, TInit extends OrtInitBase, TEvent>
 			return;
 		}
 		try {
-			// 非跨源隔离环境无法使用多线程 WASM：显式请求 >1 线程时在入口夹到 1，
-			// 避免 ORT 内部回退后 ready 仍误报请求值。
-			const numThreads =
-				frame.numThreads === undefined
-					? undefined
-					: self.crossOriginIsolated
-						? frame.numThreads
-						: 1;
 			this.host = await loadOrtSessions({
 				ortBase: frame.ortBase,
-				numThreads,
 				buffers: frame.buffers,
 				validate: (signatures) => spec.validate(parsed, signatures),
 			});

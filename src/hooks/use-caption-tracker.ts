@@ -6,7 +6,6 @@ import type { CaptionLine } from "@/caption/types";
 import type { EngineMode } from "@/engine/dual-track";
 import type { EngineResultFrame, EngineSegmentFrame, RefineFinalizedFrame } from "@/engine/types";
 
-const MAX_RAW_LINE_MS = 7000;
 /** 句级草稿落盘节流间隔；停止 / 宽限 / 卸载 / pagehide 时强制立即落盘。 */
 const PERSIST_INTERVAL_MS = 1000;
 const EMPTY_STREAMING: StreamingSnapshot = { text: "", startMs: 0 };
@@ -14,7 +13,9 @@ const EMPTY_STREAMING: StreamingSnapshot = { text: "", startMs: 0 };
 export interface CaptionTrackerOptions {
 	/** 行宽（可见宽度）；运行时变更只影响之后新切分的行。 */
 	maxWidth: number;
-	/** 行变化后的持久化回调（仅字幕页传入，bench 不传）。 */
+	/** 纯流式降级模式下单行最长时长（ms）；运行时变更只影响之后新切分的行。 */
+	maxDurationMs: number;
+	/** 行变化后的持久化回调。 */
 	onPersist?: (lines: readonly CaptionLine[]) => void;
 }
 
@@ -31,8 +32,8 @@ export interface CaptionTrackerResult {
 	restore: (lines: readonly CaptionLine[]) => void;
 }
 
-function createModel(maxWidth: number): CaptionModel {
-	return new CaptionModel({ maxWidth, maxDurationMs: MAX_RAW_LINE_MS });
+function createModel(maxWidth: number, maxDurationMs: number): CaptionModel {
+	return new CaptionModel({ maxWidth, maxDurationMs });
 }
 
 export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTrackerResult {
@@ -40,7 +41,7 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 	const [streaming, setStreaming] = useState<StreamingSnapshot>(EMPTY_STREAMING);
 
 	const optionsRef = useRef(options);
-	const modelRef = useRef<CaptionModel>(createModel(options.maxWidth));
+	const modelRef = useRef<CaptionModel>(createModel(options.maxWidth, options.maxDurationMs));
 	/** 上次发布的行列表 revision，用于跳过无变化的全量行发布。 */
 	const publishedRevisionRef = useRef(-1);
 	const publishedStreamingRef = useRef<StreamingSnapshot>(EMPTY_STREAMING);
@@ -54,6 +55,10 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 	useEffect(() => {
 		modelRef.current.setMaxWidth(options.maxWidth);
 	}, [options.maxWidth]);
+
+	useEffect(() => {
+		modelRef.current.setMaxDurationMs(options.maxDurationMs);
+	}, [options.maxDurationMs]);
 
 	/** 发布快照：行按 revision、流式文本按内容去重，避免每帧全量重渲染。 */
 	const publish = useCallback(() => {
@@ -172,7 +177,7 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 
 	const reset = useCallback(() => {
 		clearPersistTimer();
-		modelRef.current = createModel(optionsRef.current.maxWidth);
+		modelRef.current = createModel(optionsRef.current.maxWidth, optionsRef.current.maxDurationMs);
 		pendingSegmentsRef.current.clear();
 		publishedRevisionRef.current = -1;
 		publishedStreamingRef.current = EMPTY_STREAMING;
@@ -183,7 +188,7 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 	const restore = useCallback(
 		(draftLines: readonly CaptionLine[]) => {
 			clearPersistTimer();
-			const next = createModel(optionsRef.current.maxWidth);
+			const next = createModel(optionsRef.current.maxWidth, optionsRef.current.maxDurationMs);
 			next.restore(draftLines);
 			modelRef.current = next;
 			pendingSegmentsRef.current.clear();

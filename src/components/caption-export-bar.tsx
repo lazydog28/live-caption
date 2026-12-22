@@ -5,6 +5,12 @@ import { TOUR_ANCHORS } from "@/app/guided-tour/steps";
 import { exportableLines, toSrt, toTxt, toVtt } from "@/caption/export";
 import type { CaptionLine } from "@/caption/types";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { downloadText, formatTimestampName } from "@/lib/download";
 
 export interface CaptionExportBarProps {
@@ -14,7 +20,7 @@ export interface CaptionExportBarProps {
 	onExported?: () => void;
 }
 
-/** 字幕导出栏：SRT / VTT / TXT + 复制全文；文件名用会话开始时间戳。 */
+/** 字幕导出栏：导出 SRT / VTT / TXT + 复制全文；文件名用会话开始时间戳。 */
 export function CaptionExportBar({ lines, sessionStartedAt, onExported }: CaptionExportBarProps) {
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<number | undefined>(undefined);
@@ -48,36 +54,19 @@ export function CaptionExportBar({ lines, sessionStartedAt, onExported }: Captio
 
 	return (
 		<div data-tour={TOUR_ANCHORS.exportBar} className="flex flex-wrap items-center gap-2">
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				disabled={disabled}
-				onClick={() => download("srt")}
-			>
-				<DownloadIcon data-icon="inline-start" />
-				SRT
-			</Button>
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				disabled={disabled}
-				onClick={() => download("vtt")}
-			>
-				<DownloadIcon data-icon="inline-start" />
-				VTT
-			</Button>
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				disabled={disabled}
-				onClick={() => download("txt")}
-			>
-				<DownloadIcon data-icon="inline-start" />
-				TXT
-			</Button>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={<Button type="button" size="sm" variant="outline" disabled={disabled} />}
+				>
+					<DownloadIcon data-icon="inline-start" />
+					导出
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="w-28">
+					<DropdownMenuItem onClick={() => download("srt")}>SRT</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => download("vtt")}>VTT</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => download("txt")}>TXT</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 			<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={copyAll}>
 				{copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
 				{copied ? "已复制" : "复制全文"}

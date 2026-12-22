@@ -1,6 +1,6 @@
 // 主线程 ↔ 精修 Worker 协议：单一真源（纯类型）。
 // init 按 arch 判别：sensevoice（CTC 复核）或 voxnexus-offline（transducer 整段复核）。
-import type { EngineErrorCode } from "../engine/protocol.ts";
+import type { EngineErrorCode, VoxNexusDecodeTuning } from "../engine/protocol.ts";
 import type { PcmPayload, TypedPort } from "../protocol.ts";
 
 export type { PcmPayload };
@@ -19,7 +19,6 @@ export interface SenseVoiceRefineInitFrame {
 	/** config.yaml 原文。 */
 	configYaml: string;
 	ortBase: string;
-	numThreads?: number;
 }
 
 export interface VoxNexusOfflineRefineInitFrame {
@@ -29,8 +28,9 @@ export interface VoxNexusOfflineRefineInitFrame {
 	buffers: ArrayBuffer[];
 	/** tokens.txt 原文（`token id` 行格式）。 */
 	tokens: string;
+	/** 设置项对 VoxNexus 解码参数的覆盖。 */
+	decode?: VoxNexusDecodeTuning;
 	ortBase: string;
-	numThreads?: number;
 }
 
 export type RefineInitFrame = SenseVoiceRefineInitFrame | VoxNexusOfflineRefineInitFrame;

@@ -1,5 +1,7 @@
+import { MicIcon, MonitorSpeakerIcon } from "lucide-react";
+
 import type { CaptureSourceKind } from "@/audio/types";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
 
 interface SourceSelectProps {
 	value: CaptureSourceKind;
@@ -7,32 +9,38 @@ interface SourceSelectProps {
 	onChange: (source: CaptureSourceKind) => void;
 }
 
-const SELECT_CLASS =
-	"h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 dark:bg-input/30";
+const ACTIVE_CLASS = "bg-background text-foreground shadow-sm hover:bg-background";
+const IDLE_CLASS = "text-muted-foreground hover:text-foreground";
 
 /** 声音来源切换：麦克风或标签页/屏幕音频（数字音源）。 */
 export function SourceSelect({ value, disabled, onChange }: SourceSelectProps) {
 	return (
-		<Field>
-			<FieldLabel htmlFor="capture-source">声音来源</FieldLabel>
-			<select
-				id="capture-source"
-				className={SELECT_CLASS}
-				value={value}
+		<fieldset className="m-0 inline-flex min-w-0 items-center gap-0.5 rounded-lg border bg-muted/40 p-0.5">
+			<legend className="sr-only">声音来源</legend>
+			<Button
+				type="button"
+				variant="ghost"
+				aria-pressed={value === "mic"}
 				disabled={disabled}
-				onChange={(event) => {
-					const next = event.target.value;
-					if (next === "mic" || next === "display") onChange(next);
-				}}
+				title="采集麦克风，适合线下课堂或现场说话"
+				className={value === "mic" ? ACTIVE_CLASS : IDLE_CLASS}
+				onClick={() => onChange("mic")}
 			>
-				<option value="mic">麦克风</option>
-				<option value="display">标签页或屏幕音频</option>
-			</select>
-			<FieldDescription>
-				{value === "display"
-					? "点击开始后在弹窗中选择标签页并勾选「分享标签页音频」，或选整个屏幕并勾选「分享系统音频」。"
-					: "线下课堂或现场说话；线上网课/会议建议改用数字音源。"}
-			</FieldDescription>
-		</Field>
+				<MicIcon data-icon="inline-start" />
+				麦克风
+			</Button>
+			<Button
+				type="button"
+				variant="ghost"
+				aria-pressed={value === "display"}
+				disabled={disabled}
+				title="采集标签页或系统播放的音频，无麦克风回声"
+				className={value === "display" ? ACTIVE_CLASS : IDLE_CLASS}
+				onClick={() => onChange("display")}
+			>
+				<MonitorSpeakerIcon data-icon="inline-start" />
+				数字音源
+			</Button>
+		</fieldset>
 	);
 }

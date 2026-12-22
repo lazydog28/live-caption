@@ -19,7 +19,12 @@ import type {
 	ParaformerEngineInitFrame,
 } from "./protocol.ts";
 import { StreamSession } from "./stream-session.ts";
-import { parseVadConfig, type VadConfig, validateVadSignatures } from "./vad/config.ts";
+import {
+	applyVadTuning,
+	parseVadConfig,
+	type VadConfig,
+	validateVadSignatures,
+} from "./vad/config.ts";
 import { VadRunner } from "./vad/runner.ts";
 
 const port: EngineWorkerPort = self;
@@ -44,7 +49,10 @@ function parseModel(frame: ParaformerEngineInitFrame): ParsedModel {
 	if (!frame.vad) {
 		return { frontend, inference, cmvn, tokens, vad: null, vadCmvn: null };
 	}
-	const vad = parseVadConfig(parseYamlSubset(frame.vad.configYaml));
+	const vad = applyVadTuning(
+		parseVadConfig(parseYamlSubset(frame.vad.configYaml)),
+		frame.tuning?.vad,
+	);
 	const vadCmvn = parseAmMvn(frame.vad.amMvn, vad.frontend.nMels * vad.frontend.lfrM);
 	return { frontend, inference, cmvn, tokens, vad, vadCmvn };
 }

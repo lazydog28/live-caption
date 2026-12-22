@@ -5,7 +5,9 @@ import type {
 	EngineErrorCode,
 	EngineResultFrame,
 	EngineSegmentFrame,
+	EngineTuning,
 	SessionSignatures,
+	VoxNexusDecodeTuning,
 } from "../../workers/engine/protocol";
 import type { PcmPayload } from "../../workers/protocol";
 import type { RefineArch, RefineFinalizedFrame } from "../../workers/refine/protocol";
@@ -14,8 +16,11 @@ import type { RefineArch, RefineFinalizedFrame } from "../../workers/refine/prot
 export type {
 	EngineResultFrame,
 	EngineSegmentFrame,
+	EngineTuning,
 	SessionSignatures,
 	TensorSignature,
+	VadTuning,
+	VoxNexusDecodeTuning,
 } from "../../workers/engine/protocol";
 export type { RefineFinalizedFrame } from "../../workers/refine/protocol";
 
@@ -25,14 +30,13 @@ export type EngineInitInput =
 			arch: "paraformer";
 	  } & BundleContents<StreamingRole> & {
 				vad?: BundleContents<VadRole>;
-				/** 显式指定 ort 线程数（bench 对比用）；缺省使用 ort 默认。 */
-				numThreads?: number;
+				tuning?: EngineTuning;
 			})
 	| ({
 			arch: "voxnexus-streaming";
 	  } & BundleContents<VoxNexusRole> & {
 				vad?: BundleContents<VadRole>;
-				numThreads?: number;
+				tuning?: EngineTuning;
 			});
 
 export interface EngineReadyResult {
@@ -53,7 +57,7 @@ export interface EngineError {
 export type EngineState = "loading" | "ready" | "error" | "disposed";
 
 /** 页面使用的引擎装载状态：unavailable 表示没有已安装的流式模型。 */
-export type EngineLoadState = "unavailable" | "idle" | "loading" | "ready" | "error";
+export type EngineLoadState = "unavailable" | "loading" | "ready" | "error";
 
 export interface EngineCallbacks {
 	onReady: (result: EngineReadyResult) => void;
@@ -91,13 +95,11 @@ export interface EngineClientHandle {
 export type RefineInitInput =
 	| ({
 			arch: "sensevoice";
-	  } & BundleContents<SenseVoiceRole> & {
-				numThreads?: number;
-			})
+	  } & BundleContents<SenseVoiceRole>)
 	| ({
 			arch: "voxnexus-offline";
 	  } & BundleContents<VoxNexusRole> & {
-				numThreads?: number;
+				decode?: VoxNexusDecodeTuning;
 			});
 
 export interface RefineReadyResult {

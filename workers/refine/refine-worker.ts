@@ -9,6 +9,7 @@ import {
 	validateVoxNexusOfflineEncoder,
 	validateVoxNexusTransducer,
 	VOXNEXUS_TRANSDUCER_CONFIG,
+	withVoxNexusDecodeTuning,
 } from "../engine/voxnexus/config.ts";
 import type { TransducerConfig } from "../engine/voxnexus/transducer.ts";
 import { OrtWorkerHost } from "../ort/worker-host.ts";
@@ -51,7 +52,7 @@ function parseModel(frame: RefineInitFrame): ParsedRefineModel {
 	return {
 		arch: "voxnexus-offline",
 		tokens,
-		transducerConfig: VOXNEXUS_TRANSDUCER_CONFIG,
+		transducerConfig: withVoxNexusDecodeTuning(VOXNEXUS_TRANSDUCER_CONFIG, frame.decode),
 	};
 }
 

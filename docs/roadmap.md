@@ -7,8 +7,7 @@
 1. **引擎 PoC**
    - 搭好 Astro + React island + Tailwind 4 + shadcn 工程骨架与 ORT 资产拷贝；
    - Worker 里加载 `onnxruntime-web` 并建立 encoder/decoder session；
-   - 输入固定 WAV 或麦克风 PCM，跑通特征前端 → encoder → CIF → decoder → 文本输出；
-   - 落 Bench 页签观测逐块耗时、RTF、首字延迟与内存，辅助后续判断。
+   - 输入固定 WAV 或麦克风 PCM，跑通特征前端 → encoder → CIF → decoder → 文本输出。
 
 2. **采音与字幕流**
    - AudioWorklet 采音（100ms 分块）→ 主线程路由 → 流式 Worker；

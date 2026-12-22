@@ -11,8 +11,8 @@
     若 resolve 未重定向到跨源签名 CDN（同源 200），后续 Range 请求仍带 auth；跨源签名 CDN 请求不带 auth，保持简单请求。
   - **resolve**：带 `Range: bytes=0-0` 拿 302 并探测 Range 支持（206），读 `response.url` 即签名 URL，正文直接 cancel。
   - 签名 URL 有时效，**不缓存**；仅在本次下载会话内复用，遇到 401/403 视为过期并重新 resolve。
-  - resolve 返回 401/403（或 gated 仓库返回 404、gated bundle 未提供 token）归一为 `auth` 错误，提示用户填写/更新 ModelScope 读取权限 token；未填 token 点击 gated 模型下载时立即以全局 toast（sonner）提示并提供「填写令牌」定位操作，不进入无反馈的下载流程。鉴权失败不按网络错误重试。
-- **Token 存储**：由用户在模型管理/引导页填写，仅保存在浏览器 localStorage（键 `live-caption:modelscope-token`），
+  - resolve 返回 401/403（或 gated 仓库返回 404、gated bundle 未提供 token）归一为 `auth` 错误，提示用户填写/更新 ModelScope 读取权限 token；未填 token 点击 gated 模型下载时立即以全局 toast（sonner）提示并提供「填写令牌」动作（重新打开模型管理并聚焦令牌输入框），不进入无反馈的下载流程。鉴权失败不按网络错误重试。
+- **Token 存储**：由用户在模型管理对话框填写，仅保存在浏览器 localStorage（键 `live-caption:modelscope-token`），
   不写入仓库与构建产物；只随 gated bundle 的 ModelScope 鉴权请求发送（见上）。
 - 分片：
   - 单文件 ≤16MiB 走单 GET；否则每段目标 32MiB，段数限制在 4–8 段。
@@ -25,6 +25,7 @@
 - 续传与重试：
   - **续传状态 = staging 目录中的 part 文件本身**，不另存下载记录；取消/中断保留 parts，下次从现有字节续传。
   - 分片失败可重试；进度事件反馈已下载字节/速度。
+  - 传输状态挂在应用根部，关闭模型管理对话框不中断下载 / 导出；完成与失败通过全局 toast 反馈，重新打开对话框可继续查看进度。
 
 ## 存储布局与记录
 

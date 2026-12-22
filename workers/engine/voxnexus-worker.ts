@@ -11,7 +11,12 @@ import type {
 	EngineWorkerPort,
 	VoxNexusStreamInitFrame,
 } from "./protocol.ts";
-import { parseVadConfig, type VadConfig, validateVadSignatures } from "./vad/config.ts";
+import {
+	applyVadTuning,
+	parseVadConfig,
+	type VadConfig,
+	validateVadSignatures,
+} from "./vad/config.ts";
 import { VadRunner } from "./vad/runner.ts";
 import {
 	buildStreamingStateSpec,
@@ -19,6 +24,7 @@ import {
 	VOXNEXUS_TRANSDUCER_CONFIG,
 	validateVoxNexusStreamingEncoder,
 	validateVoxNexusTransducer,
+	withVoxNexusDecodeTuning,
 } from "./voxnexus/config.ts";
 import { VoxNexusStreamEngine } from "./voxnexus/stream-engine.ts";
 import { VoxNexusStreamSession } from "./voxnexus/stream-session.ts";
@@ -35,9 +41,15 @@ interface ParsedVoxNexusModel {
 
 function parseModel(frame: VoxNexusStreamInitFrame): ParsedVoxNexusModel {
 	const tokens = parseVoxNexusTokens(frame.tokens);
-	const transducerConfig: TransducerConfig = VOXNEXUS_TRANSDUCER_CONFIG;
+	const transducerConfig = withVoxNexusDecodeTuning(
+		VOXNEXUS_TRANSDUCER_CONFIG,
+		frame.tuning?.decode,
+	);
 	if (!frame.vad) return { tokens, transducerConfig, vad: null, vadCmvn: null };
-	const vad = parseVadConfig(parseYamlSubset(frame.vad.configYaml));
+	const vad = applyVadTuning(
+		parseVadConfig(parseYamlSubset(frame.vad.configYaml)),
+		frame.tuning?.vad,
+	);
 	const vadCmvn = parseAmMvn(frame.vad.amMvn, vad.frontend.nMels * vad.frontend.lfrM);
 	return { tokens, transducerConfig, vad, vadCmvn };
 }

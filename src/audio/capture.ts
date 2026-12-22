@@ -160,13 +160,7 @@ export function startCapture(source: CaptureSource, callbacks: CaptureCallbacks)
 	const stop = (): void => {
 		if (disposed) return;
 		if (state === "requesting") {
-			callbacks.onNotice?.(
-				source.kind === "mic"
-					? softwareAec
-						? "已取消收音，浏览器弹窗可直接关闭。"
-						: "已取消录音，浏览器授权弹窗可直接关闭。"
-					: "已取消共享，浏览器共享弹窗可直接关闭。",
-			);
+			callbacks.onNotice?.(source.kind === "mic" && !softwareAec ? "已取消收音。" : "已取消共享。");
 			setState("idle");
 			dispose();
 			return;
@@ -387,7 +381,7 @@ export function startCapture(source: CaptureSource, callbacks: CaptureCallbacks)
 			if (isDisplayCancel(error, stage)) {
 				releaseAudio();
 				setState("idle");
-				callbacks.onNotice?.(softwareAec ? "已取消共享系统音频参考。" : "已取消共享。");
+				callbacks.onNotice?.("已取消共享。");
 				return;
 			}
 			fail(normalizeCaptureError(error, stage));

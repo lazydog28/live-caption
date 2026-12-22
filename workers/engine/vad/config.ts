@@ -9,7 +9,14 @@ import {
 	requireInt,
 	type YamlMap,
 } from "../frontend/config.ts";
-import type { SessionSignatures } from "../protocol.ts";
+import type { SessionSignatures, VadTuning } from "../protocol.ts";
+import {
+	clampTuningRange,
+	TUNING_DEFAULTS,
+	VAD_END_SILENCE_RANGE,
+	VAD_MAX_SEGMENT_RANGE,
+	VAD_SPEECH_NOISE_RANGE,
+} from "../tuning.ts";
 import type { VadOptions } from "./e2e-vad.ts";
 import type { VadFrontendConfig } from "./frontend.ts";
 
@@ -109,7 +116,12 @@ export function parseVadConfig(source: string | YamlMap): VadConfig {
 		options: {
 			sampleRate: optionalInt(model, "sample_rate", "model_conf", SAMPLE_RATE),
 			detectMode: optionalInt(model, "detect_mode", "model_conf", 1),
-			maxEndSilenceTime: optionalNumber(model, "max_end_silence_time", "model_conf", 800),
+			maxEndSilenceTime: optionalNumber(
+				model,
+				"max_end_silence_time",
+				"model_conf",
+				TUNING_DEFAULTS.vadEndSilenceMs,
+			),
 			maxStartSilenceTime: optionalNumber(model, "max_start_silence_time", "model_conf", 3000),
 			doStartPointDetection: optionalBoolean(model, "do_start_point_detection", "model_conf", true),
 			doEndPointDetection: optionalBoolean(model, "do_end_point_detection", "model_conf", true),
@@ -120,7 +132,12 @@ export function parseVadConfig(source: string | YamlMap): VadConfig {
 			doExtend: optionalInt(model, "do_extend", "model_conf", 1),
 			lookbackTimeStartPoint: optionalNumber(model, "lookback_time_start_point", "model_conf", 200),
 			lookaheadTimeEndPoint: optionalNumber(model, "lookahead_time_end_point", "model_conf", 100),
-			maxSingleSegmentTime: optionalNumber(model, "max_single_segment_time", "model_conf", 60000),
+			maxSingleSegmentTime: optionalNumber(
+				model,
+				"max_single_segment_time",
+				"model_conf",
+				TUNING_DEFAULTS.vadMaxSegmentMs,
+			),
 			snrThres: optionalNumber(model, "snr_thres", "model_conf", -100.0),
 			noiseFrameNumUsedForSnr: optionalInt(
 				model,
@@ -129,7 +146,12 @@ export function parseVadConfig(source: string | YamlMap): VadConfig {
 				100,
 			),
 			decibelThres: optionalNumber(model, "decibel_thres", "model_conf", -100.0),
-			speechNoiseThres: optionalNumber(model, "speech_noise_thres", "model_conf", 0.6),
+			speechNoiseThres: optionalNumber(
+				model,
+				"speech_noise_thres",
+				"model_conf",
+				TUNING_DEFAULTS.vadSpeechNoiseThres,
+			),
 			fePriorThres: optionalNumber(model, "fe_prior_thres", "model_conf", 1e-4),
 			silencePdfNum,
 			silPdfIds,
@@ -138,6 +160,42 @@ export function parseVadConfig(source: string | YamlMap): VadConfig {
 			outputFrameProbs: optionalBoolean(model, "output_frame_probs", "model_conf", false),
 			frameInMs: optionalNumber(model, "frame_in_ms", "model_conf", 10),
 			frameLengthMs: optionalNumber(model, "frame_length_ms", "model_conf", 25),
+		},
+	};
+}
+
+function clampVadOption(
+	value: number,
+	range: Readonly<{ min: number; max: number }>,
+	fallback: number,
+): number {
+	if (!Number.isFinite(value)) return fallback;
+	return clampTuningRange(value, range);
+}
+
+/** 用设置项覆盖 VAD 配置中的端点参数；未提供 tuning 时沿用 config.yaml 解析值。 */
+export function applyVadTuning(config: VadConfig, tuning?: VadTuning): VadConfig {
+	if (!tuning) return config;
+	const options = config.options;
+	return {
+		...config,
+		options: {
+			...options,
+			maxEndSilenceTime: clampVadOption(
+				tuning.maxEndSilenceTime,
+				VAD_END_SILENCE_RANGE,
+				options.maxEndSilenceTime,
+			),
+			speechNoiseThres: clampVadOption(
+				tuning.speechNoiseThres,
+				VAD_SPEECH_NOISE_RANGE,
+				options.speechNoiseThres,
+			),
+			maxSingleSegmentTime: clampVadOption(
+				tuning.maxSingleSegmentTime,
+				VAD_MAX_SEGMENT_RANGE,
+				options.maxSingleSegmentTime,
+			),
 		},
 	};
 }

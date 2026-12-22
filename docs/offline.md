@@ -18,7 +18,7 @@
 
 ## 更新策略
 
-- `registerType` 为 `prompt`：不自动 `skipWaiting`。新版本 Service Worker 安装并等待，由用户点击「刷新更新」后才接管并刷新页面。
+- `registerType` 为 `prompt`：不自动 `skipWaiting`。新版本 Service Worker 安装并等待，由用户点击「更新」后才接管并刷新页面。
 - 原因：旧页面引用的 hash 资产会在新 Service Worker 激活后被清理，自动接管可能让旧页面后续按需加载 404；等待用户确认可避免。
 - 旧预缓存由新 Service Worker 激活时清理；完全离线时更新检查失败，继续使用已安装的旧版本。
 
@@ -34,12 +34,12 @@
 - 应用壳缓存完成只表示「断网可打开」；模型是否留存还依赖持久化存储：
   - 安装模型时与启动检测到已安装模型时自动调用 `navigator.storage.persist()`；界面保留手动「申请持久化」入口。
   - 未授予持久化时，浏览器在存储紧张时可能清理 OPFS、IndexedDB 与 Cache Storage；安装为桌面 PWA 有助于浏览器授予持久化。
-- 模型管理页与首次引导面板展示应用资源缓存状态、存储持久化状态与新版本刷新入口。
+- 模型管理对话框展示应用资源缓存状态、存储持久化状态与新版本刷新入口；首次引导面板保留紧凑的离线状态提示，同样可触发新版本刷新。
 
 ## 验证
 
 1. `pnpm build` 后确认 `dist/sw.js` 的预缓存清单包含 `index.html`、`_astro/*`、`pcm-capture.js`、`aec-capture.js`、`aec/webrtc-audio-processing.wasm`、三个 `ort/*` 文件，以及 `dist/manifest.webmanifest` 与图标。
 2. 用户启动 `pnpm preview`，在线首次打开并等待 Service Worker 激活、应用内显示离线就绪。
-3. 安装模型后切到离线（或断网），关闭标签/浏览器并重新打开同一 URL：应用可加载，模型管理显示已安装，引擎从 OPFS 装载并可正常录字。
+3. 安装模型后切到离线（或断网），关闭标签/浏览器并重新打开同一 URL：应用可加载，模型管理对话框显示已安装，引擎从 OPFS 装载并可正常录字。
 4. 检查离线页面 `crossOriginIsolated === true`、`navigator.serviceWorker.controller` 非空。
 5. 新版本构建后在线打开出现刷新提示；点击后切到新缓存并清理旧缓存。

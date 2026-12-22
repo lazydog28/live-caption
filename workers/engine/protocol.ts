@@ -8,6 +8,30 @@ export type { SessionSignatures, TensorSignature };
 
 export type EngineArch = "paraformer" | "voxnexus-streaming";
 
+/** 设置里可调的 VAD 端点参数；未下发的字段沿用模型 config.yaml。 */
+export interface VadTuning {
+	/** 句末静音阈值（ms）。 */
+	maxEndSilenceTime: number;
+	/** 语音/噪声判定灵敏度阈值。 */
+	speechNoiseThres: number;
+	/** 单段最长时长（ms）。 */
+	maxSingleSegmentTime: number;
+}
+
+/** 设置里可调的 VoxNexus 解码参数（流式与离线复核共用）。 */
+export interface VoxNexusDecodeTuning {
+	/** modified beam search 活跃路径数。 */
+	maxActivePaths: number;
+	/** blank token 的 logit 惩罚。 */
+	blankPenalty: number;
+}
+
+/** 引擎 init 参数覆盖；主线程按实际生效对象裁剪后下发。 */
+export interface EngineTuning {
+	vad?: VadTuning;
+	decode?: VoxNexusDecodeTuning;
+}
+
 /** 建 session / 解析模型 / 推理失败的阶段，决定主线程错误文案。 */
 export type EngineErrorCode =
 	| "wasm-load"
@@ -30,10 +54,10 @@ export interface ParaformerEngineInitFrame {
 	configYaml: string;
 	/** VAD 的 config.yaml / am.mvn（无 VAD 包时为 null）。 */
 	vad: { configYaml: string; amMvn: string } | null;
+	/** 设置项对 VAD / 解码参数的覆盖。 */
+	tuning?: EngineTuning;
 	/** 主线程算好的 `…/ort/` 绝对 URL；worker 不读 import.meta.env。 */
 	ortBase: string;
-	/** 显式设置 ort.env.wasm.numThreads；缺省用 ort 默认。 */
-	numThreads?: number;
 }
 
 /** 主线程 → worker：VoxNexus 流式模型字节 transfer。顺序固定 `[encoder, decoder, joiner, vad?]`。 */
@@ -46,8 +70,9 @@ export interface VoxNexusStreamInitFrame {
 	tokens: string;
 	/** VAD 的 config.yaml / am.mvn（无 VAD 包时为 null）。 */
 	vad: { configYaml: string; amMvn: string } | null;
+	/** 设置项对 VAD / 解码参数的覆盖。 */
+	tuning?: EngineTuning;
 	ortBase: string;
-	numThreads?: number;
 }
 
 export type EngineInitFrame = ParaformerEngineInitFrame | VoxNexusStreamInitFrame;

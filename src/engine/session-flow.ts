@@ -29,7 +29,7 @@ export interface SessionFlowOptions {
 /** 积压上限（帧）：300 帧 100ms 音频约 30 秒。 */
 export const MAX_BACKLOG = 300;
 
-export const BACKLOG_NOTICE = "推理积压超过 30s，已停止收音，正在补完已录内容。";
+export const BACKLOG_NOTICE = "推理积压超过 30 秒，已停止收音。";
 
 export class SessionFlow {
 	private phase: SessionPhase = "closed";

@@ -25,7 +25,7 @@ export class CaptionModel {
 	private streamEndMs = 0;
 	/** 已提交音频位置水位线（ms）：早于它的迟到流式文本不再入队。 */
 	private committedThroughMs = 0;
-	/** 有 VAD 时由 VAD 段末提交，不做 7s 硬切。 */
+	/** 有 VAD 时由 VAD 段末提交，不做单行最长时长硬切。 */
 	private vadActive = false;
 	/** 行列表变更计数：主线程据此跳过无变化的全量行发布。 */
 	private revision = 0;
@@ -36,7 +36,7 @@ export class CaptionModel {
 		this.options = options;
 	}
 
-	/** 切换运行模式：VAD 模式下关闭 7s 硬切。 */
+	/** 切换运行模式：VAD 模式下关闭单行最长时长硬切。 */
 	setMode(mode: EngineMode): void {
 		this.vadActive = mode !== "streaming";
 	}
@@ -53,6 +53,11 @@ export class CaptionModel {
 	/** 调整可见宽度：只影响之后新切分的行；finalize 重写段时按当前宽度重切。 */
 	setMaxWidth(maxWidth: number): void {
 		this.options.maxWidth = maxWidth;
+	}
+
+	/** 调整单行最长时长：只影响之后新切分的行。 */
+	setMaxDurationMs(maxDurationMs: number): void {
+		this.options.maxDurationMs = maxDurationMs;
 	}
 
 	/** 恢复草稿：替换行并推进 id 计数，避免新行与恢复行 key 冲突。 */
@@ -145,7 +150,7 @@ export class CaptionModel {
 			this.commitLines(startMs, endMs, segmentId);
 			return;
 		}
-		// 用流式时钟估算的区间（钳制到 VAD 段内）提交剩余文本，避免 7s 硬切后的
+		// 用流式时钟估算的区间（钳制到 VAD 段内）提交剩余文本，避免单行最长时长硬切后的
 		// 剩余文本回退到段首造成时间戳重叠/倒序，同时保证中点仍落在段内供复核匹配。
 		const estStart = this.streamStartMs;
 		const estEnd = Math.max(this.streamEndMs, estStart + 1);

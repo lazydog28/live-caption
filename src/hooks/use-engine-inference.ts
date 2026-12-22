@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect } from "react";
 
 import type { PcmChunk } from "@/audio/types";
 import type { StreamingSnapshot } from "@/caption/model";
@@ -6,15 +6,16 @@ import type { CaptionLine } from "@/caption/types";
 import type { EngineMode } from "@/engine/dual-track";
 import type { EngineLoadState } from "@/engine/types";
 import { useCaptionTracker } from "@/hooks/use-caption-tracker";
-import { useEngineSession, type ActiveModels } from "@/hooks/use-engine-session";
+import {
+	useEngineSession,
+	type ActiveModels,
+	type EngineSessionOptions,
+} from "@/hooks/use-engine-session";
 import { saveCaptionDraft } from "@/storage/caption-store";
-import { DEFAULT_SETTINGS } from "@/storage/settings";
 
 export type InferenceState = EngineLoadState;
 
-export interface UseEngineInferenceOptions {
-	maxWidth?: number;
-}
+export type UseEngineInferenceOptions = EngineSessionOptions;
 
 export interface UseEngineInferenceResult {
 	state: InferenceState;
@@ -32,12 +33,11 @@ export interface UseEngineInferenceResult {
 	restore: (lines: readonly CaptionLine[]) => void;
 }
 
-export function useEngineInference(
-	options: UseEngineInferenceOptions = {},
-): UseEngineInferenceResult {
-	const audioMsRef = useRef<() => number>(() => 0);
+export function useEngineInference(options: UseEngineInferenceOptions): UseEngineInferenceResult {
+	const { settings } = options;
 	const tracker = useCaptionTracker({
-		maxWidth: options.maxWidth ?? DEFAULT_SETTINGS.maxWidth,
+		maxWidth: settings.maxWidth,
+		maxDurationMs: settings.maxDurationMs,
 		onPersist: (lines) => {
 			void saveCaptionDraft(lines).catch(() => undefined);
 		},
@@ -46,31 +46,21 @@ export function useEngineInference(
 		lines,
 		streaming,
 		setEngineMode,
-		onResult: trackResult,
-		onSegment: trackSegment,
-		onFinalized: trackFinalized,
-		onStopped: trackStopped,
-		expireGrace: trackExpireGrace,
+		onResult,
+		onSegment,
+		onFinalized,
+		onStopped,
+		expireGrace,
 		reset: trackerReset,
 		restore: trackerRestore,
 	} = tracker;
 
-	const session = useEngineSession({
-		onResult: (frame) => {
-			trackResult(frame);
-		},
-		onSegment: (frame) => {
-			trackSegment(frame);
-		},
-		onFinalized: (frame) => {
-			trackFinalized(frame);
-		},
-		onStopped: () => {
-			trackStopped(audioMsRef.current());
-		},
-		onGraceExpired: (hadRefine) => {
-			trackExpireGrace(audioMsRef.current(), hadRefine);
-		},
+	const session = useEngineSession(options, {
+		onResult,
+		onSegment,
+		onFinalized,
+		onStopped,
+		onGraceExpired: expireGrace,
 	});
 	const {
 		start: sessionStart,
@@ -80,12 +70,7 @@ export function useEngineInference(
 		mode,
 		models,
 		sessionActive,
-		getAudioMs,
 	} = session;
-
-	useEffect(() => {
-		audioMsRef.current = getAudioMs;
-	}, [getAudioMs]);
 
 	useEffect(() => {
 		setEngineMode(mode);
@@ -97,27 +82,9 @@ export function useEngineInference(
 		sessionStart();
 	}, [trackerReset, clearMessages, sessionStart]);
 
-	const push = useCallback(
-		(chunk: PcmChunk) => {
-			sessionPush(chunk);
-		},
-		[sessionPush],
-	);
-
-	const stop = useCallback(() => {
-		sessionStop();
-	}, [sessionStop]);
-
-	const restore = useCallback(
-		(draftLines: readonly CaptionLine[]) => {
-			trackerRestore(draftLines);
-		},
-		[trackerRestore],
-	);
-
 	return {
 		state: session.state,
-		mode: session.mode,
+		mode,
 		error: session.error,
 		notice: session.notice,
 		models,
@@ -126,8 +93,8 @@ export function useEngineInference(
 		streaming,
 		load: session.load,
 		start,
-		push,
-		stop,
-		restore,
+		push: sessionPush,
+		stop: sessionStop,
+		restore: trackerRestore,
 	};
 }
