@@ -1,5 +1,5 @@
 import type { BundleContents } from "@/model/bundle-reader";
-import type { SenseVoiceRole, StreamingRole, VadRole } from "@/model/manifest";
+import type { SenseVoiceRole, StreamingRole, VadRole, VoxNexusRole } from "@/model/manifest";
 
 import type {
 	EngineErrorCode,
@@ -8,7 +8,7 @@ import type {
 	SessionSignatures,
 } from "../../workers/engine/protocol";
 import type { PcmPayload } from "../../workers/protocol";
-import type { RefineFinalizedFrame } from "../../workers/refine/protocol";
+import type { RefineArch, RefineFinalizedFrame } from "../../workers/refine/protocol";
 
 /** 主线程侧契约的 wire 类型再导出，页面组件不直接依赖 worker 协议。 */
 export type {
@@ -19,16 +19,26 @@ export type {
 } from "../../workers/engine/protocol";
 export type { RefineFinalizedFrame } from "../../workers/refine/protocol";
 
-/** init 入参：由 manifest 角色表派生的模型内容；VAD 可选（运行在流式 Worker 内）。 */
-export type EngineInitInput = BundleContents<StreamingRole> & {
-	vad?: BundleContents<VadRole>;
-	/** 显式指定 ort 线程数（bench 对比用）；缺省使用 ort 默认。 */
-	numThreads?: number;
-};
+/** 流式引擎 init 入参：按 arch 判别，VAD 可选（运行在流式 Worker 内）。 */
+export type EngineInitInput =
+	| ({
+			arch: "paraformer";
+	  } & BundleContents<StreamingRole> & {
+				vad?: BundleContents<VadRole>;
+				/** 显式指定 ort 线程数（bench 对比用）；缺省使用 ort 默认。 */
+				numThreads?: number;
+			})
+	| ({
+			arch: "voxnexus-streaming";
+	  } & BundleContents<VoxNexusRole> & {
+				vad?: BundleContents<VadRole>;
+				numThreads?: number;
+			});
 
 export interface EngineReadyResult {
 	encoder: SessionSignatures;
 	decoder: SessionSignatures;
+	joiner: SessionSignatures | null;
 	vad: SessionSignatures | null;
 	numThreads: number;
 	crossOriginIsolated: boolean;
@@ -42,7 +52,7 @@ export interface EngineError {
 
 export type EngineState = "loading" | "ready" | "error" | "disposed";
 
-/** 页面使用的引擎装载状态：unavailable 表示基础模型未安装。 */
+/** 页面使用的引擎装载状态：unavailable 表示没有已安装的流式模型。 */
 export type EngineLoadState = "unavailable" | "idle" | "loading" | "ready" | "error";
 
 export interface EngineCallbacks {
@@ -50,7 +60,7 @@ export interface EngineCallbacks {
 	onError: (error: EngineError) => void;
 	/** 每个 PCM 帧恰有一个 ack（位于同帧 result / segment 之后），用于背压放行或吞吐驱动。 */
 	onAck?: () => void;
-	/** 一个 encoder 输入的增量文本（text 可为空）。 */
+	/** 流式文本结果：`kind: "inference"` 对应一次 encoder 输入（append 增量 / replace 快照），`kind: "text"` 为纯文本快照帧。 */
 	onResult?: (frame: EngineResultFrame) => void;
 	/** VAD 确认的完整语音段；stop 时包含未闭合尾段。 */
 	onSegment?: (segment: EngineSegmentFrame) => void;
@@ -77,11 +87,21 @@ export interface EngineClientHandle {
 	dispose(): void;
 }
 
-/** 精修 Worker 的 init 入参。 */
-export type RefineInitInput = BundleContents<SenseVoiceRole> & { numThreads?: number };
+/** 精修 Worker 的 init 入参：按 arch 判别。 */
+export type RefineInitInput =
+	| ({
+			arch: "sensevoice";
+	  } & BundleContents<SenseVoiceRole> & {
+				numThreads?: number;
+			})
+	| ({
+			arch: "voxnexus-offline";
+	  } & BundleContents<VoxNexusRole> & {
+				numThreads?: number;
+			});
 
 export interface RefineReadyResult {
-	sensevoice: SessionSignatures;
+	arch: RefineArch;
 	numThreads: number;
 	crossOriginIsolated: boolean;
 }

@@ -4,7 +4,7 @@
 
 ## 离线边界
 
-- **Service Worker 只缓存应用壳**：`index.html`、`_astro/*`（JS/CSS/字体）、两个引擎 Worker 产物、`pcm-capture.js`、`/ort/*`（含约 14.8MB wasm）、manifest 与图标。用户引导使用的 `driver.js` JS/CSS 随应用壳本地打包，无外链，离线可用。
+- **Service Worker 只缓存应用壳**：`index.html`、`_astro/*`（JS/CSS/字体）、各引擎 Worker 产物、`pcm-capture.js`、`aec-capture.js`、`/aec/*`（webrtc-audio-processing.wasm 与上游许可证）、`/ort/*`（含约 14.8MB wasm）、manifest 与图标。用户引导使用的 `driver.js` JS/CSS 随应用壳本地打包，无外链，离线可用。
 - **模型不进 Service Worker 缓存**：模型仍由 [model-storage.md](./model-storage.md) 的 OPFS 与 IndexedDB 管理；模型文件不在 `dist`，不会进入预缓存清单。
 - **不拦截跨源请求**：不配置运行时缓存规则；ModelScope resolve 与签名 CDN 请求（含 Range）由浏览器直连，下载、续传、校验行为不变。
 
@@ -38,7 +38,7 @@
 
 ## 验证
 
-1. `pnpm build` 后确认 `dist/sw.js` 的预缓存清单包含 `index.html`、`_astro/*`、`pcm-capture.js`、三个 `ort/*` 文件，以及 `dist/manifest.webmanifest` 与图标。
+1. `pnpm build` 后确认 `dist/sw.js` 的预缓存清单包含 `index.html`、`_astro/*`、`pcm-capture.js`、`aec-capture.js`、`aec/webrtc-audio-processing.wasm`、三个 `ort/*` 文件，以及 `dist/manifest.webmanifest` 与图标。
 2. 用户启动 `pnpm preview`，在线首次打开并等待 Service Worker 激活、应用内显示离线就绪。
 3. 安装模型后切到离线（或断网），关闭标签/浏览器并重新打开同一 URL：应用可加载，模型管理显示已安装，引擎从 OPFS 装载并可正常录字。
 4. 检查离线页面 `crossOriginIsolated === true`、`navigator.serviceWorker.controller` 非空。

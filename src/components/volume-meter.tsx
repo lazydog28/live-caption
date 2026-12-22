@@ -8,7 +8,7 @@ interface VolumeMeterProps {
 
 const MIN_DB = -60;
 
-/** 麦克风实时电平：命令式更新，60fps 不触发 React 重渲染。 */
+/** 实时输入电平：命令式更新，60fps 不触发 React 重渲染。 */
 export function VolumeMeter({ analyser, active }: VolumeMeterProps) {
 	const fillRef = useRef<HTMLDivElement>(null);
 	const trackRef = useRef<HTMLDivElement>(null);
@@ -60,7 +60,7 @@ export function VolumeMeter({ analyser, active }: VolumeMeterProps) {
 			<div
 				ref={trackRef}
 				role="meter"
-				aria-label="麦克风音量"
+				aria-label="输入音频音量"
 				aria-valuemin={0}
 				aria-valuemax={100}
 				aria-valuenow={0}

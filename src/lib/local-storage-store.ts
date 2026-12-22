@@ -13,6 +13,8 @@ export interface LocalStorageStore<T> {
 	getSnapshot: () => T;
 	getServerSnapshot: () => T;
 	write: (value: T) => void;
+	/** 在当前快照上合并补丁后写入；调用方负责判断是否真的需要变更。 */
+	update: (patch: Partial<T>) => void;
 }
 
 export function createLocalStorageStore<T>(
@@ -59,10 +61,15 @@ export function createLocalStorageStore<T>(
 		window.dispatchEvent(new Event(eventName));
 	};
 
+	const update = (patch: Partial<T>): void => {
+		write(Object.assign({}, getSnapshot(), patch));
+	};
+
 	return {
 		subscribe,
 		getSnapshot,
 		getServerSnapshot: () => fallback,
 		write,
+		update,
 	};
 }

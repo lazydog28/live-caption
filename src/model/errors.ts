@@ -4,6 +4,7 @@ import { describeError } from "../../workers/ort/errors";
 export type ModelErrorCode =
 	| "unsupported"
 	| "network"
+	| "auth"
 	| "checksum"
 	| "quota"
 	| "aborted"
@@ -11,6 +12,7 @@ export type ModelErrorCode =
 	| "dir-missing"
 	| "dir-invalid"
 	| "missing-files"
+	| "dependency-missing"
 	| "unknown";
 
 export interface ModelError {
@@ -25,6 +27,7 @@ const MESSAGES: Record<ModelErrorCode, string> = {
 	unsupported:
 		"当前浏览器不支持本地模型存储（需要新版 Chrome / Edge 的 File System Access 能力）。",
 	network: "模型下载失败，请检查网络后重试；已下载的分片会保留，可继续。",
+	auth: "该模型需要 ModelScope 读取权限 token，请在模型管理填写或更新后重试。",
 	checksum: "模型文件校验失败（sha256 不匹配），已删除损坏文件，请重新下载。",
 	quota: "存储空间不足，无法写入模型。请清理空间后重试。",
 	aborted: "操作已取消。",
@@ -32,6 +35,7 @@ const MESSAGES: Record<ModelErrorCode, string> = {
 	"dir-missing": "模型目录已被移动或删除，请重新选择目录。",
 	"dir-invalid": "所选目录不是有效的模型目录：缺少必需文件。",
 	"missing-files": "模型文件不完整，请删除后重新下载或导入。",
+	"dependency-missing": "缺少前置依赖模型，请先安装或导入依赖包。",
 	unknown: "模型操作失败，请重试。",
 };
 

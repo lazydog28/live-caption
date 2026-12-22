@@ -14,10 +14,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useAudioCapture } from "@/hooks/use-audio-capture";
 import { useAudioInputs } from "@/hooks/use-audio-inputs";
-import { useMicCapture } from "@/hooks/use-mic-capture";
 import { formatBytes, formatMs } from "@/lib/format";
-import { STREAMING_BUNDLE, totalBytes } from "@/model/manifest";
+import { BUNDLE_BY_KEY, totalBytes } from "@/model/manifest";
 
 import { ChunkStatsPanel } from "./chunk-stats";
 import type { BenchLive, BenchMode, BenchSummary, BenchThreads, UseBenchResult } from "./use-bench";
@@ -117,6 +117,7 @@ function ResultsCard({ bench }: { bench: UseBenchResult }) {
 
 function EngineCard({ bench }: { bench: UseBenchResult }) {
 	const busy = bench.phase !== "idle";
+	const streamingBundle = bench.models.streaming ? BUNDLE_BY_KEY[bench.models.streaming] : null;
 	return (
 		<Card className="bg-card/70 shadow-sm">
 			<CardHeader>
@@ -129,7 +130,11 @@ function EngineCard({ bench }: { bench: UseBenchResult }) {
 			<CardContent className="flex flex-col gap-3">
 				<EngineLoadStatus
 					state={bench.modelState}
-					hint={`读取模型（${formatBytes(totalBytes(STREAMING_BUNDLE))}）并建立推理会话。`}
+					hint={
+						streamingBundle
+							? `读取「${streamingBundle.name}」（${formatBytes(totalBytes(streamingBundle))}）并建立推理会话。`
+							: "未安装流式模型，请先在模型管理安装。"
+					}
 					onLoad={() => bench.loadEngine(bench.threads)}
 				/>
 				<div className="flex flex-wrap items-center gap-2">
@@ -166,6 +171,9 @@ function EngineCard({ bench }: { bench: UseBenchResult }) {
 						<div className="mt-2 grid gap-2 sm:grid-cols-2">
 							<SignatureTable title="encoder" signatures={bench.ready.encoder} />
 							<SignatureTable title="decoder" signatures={bench.ready.decoder} />
+							{bench.ready.joiner && (
+								<SignatureTable title="joiner" signatures={bench.ready.joiner} />
+							)}
 						</div>
 					</details>
 				)}
@@ -299,7 +307,7 @@ function WavCard({ bench, mode, onMode, loopTimes, onLoopTimes }: WavCardProps) 
 interface MicCardProps {
 	bench: UseBenchResult;
 	onStart: () => void;
-	capture: ReturnType<typeof useMicCapture>;
+	capture: ReturnType<typeof useAudioCapture>;
 	retention: WavRetention;
 	devices: ReturnType<typeof useAudioInputs>["devices"];
 	labeled: boolean;
@@ -383,9 +391,9 @@ function MicCard({
 							<span className="text-xs text-muted-foreground">
 								运行于
 								{bench.mode === "dual"
-									? " 双轨（VAD + SenseVoice 复核）"
+									? " 双轨（VAD + 复核模型）"
 									: bench.mode === "vad"
-										? " VAD 切句（未装复核包）"
+										? " VAD 切句（未启用复核）"
 										: " 纯流式"}
 							</span>
 						)}
@@ -439,7 +447,7 @@ export function BenchPage() {
 	const [loopTimes, setLoopTimes] = useState(6);
 	const { push: pushToEngine, stopRun: stopBenchRun, startMicRun } = bench;
 	const { onChunk: retainChunk, begin: beginRetention, encode: encodeRetention } = retention;
-	const capture = useMicCapture({
+	const capture = useAudioCapture({
 		onChunk: (chunk) => {
 			retainChunk(chunk);
 			pushToEngine(chunk);
@@ -462,7 +470,7 @@ export function BenchPage() {
 	const handleMicStart = () => {
 		if (!startMicRun()) return;
 		beginRetention();
-		capture.start(deviceId || undefined);
+		capture.start({ kind: "mic", deviceId: deviceId || undefined });
 	};
 
 	return (

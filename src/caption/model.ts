@@ -7,6 +7,9 @@ import { segmentCommitted, segmentFinalized, visibleWidth } from "./segmenter.ts
 import type { CaptionLine, SegmentOptions } from "./types.ts";
 
 const midpoint = (line: CaptionLine): number => (line.startMs + line.endMs) / 2;
+/** 段文本开头误入的标点（多为上一段句末标点在静音期才输出）。 */
+const LEADING_PUNCTUATION_RE = /^[\s，。、；：！？,.;:!?…]+/u;
+const TRAILING_PUNCTUATION_RE = /[\s，。、；：！？,.;:!?…]$/u;
 
 export interface StreamingSnapshot {
 	text: string;
@@ -26,6 +29,8 @@ export class CaptionModel {
 	private vadActive = false;
 	/** 行列表变更计数：主线程据此跳过无变化的全量行发布。 */
 	private revision = 0;
+	/** replace 语义下无 VAD 硬切已提交的快照前缀长度。 */
+	private replaceBaseline = 0;
 
 	constructor(options: SegmentOptions) {
 		this.options = options;
@@ -57,6 +62,7 @@ export class CaptionModel {
 		this.streamStartMs = 0;
 		this.streamEndMs = 0;
 		this.committedThroughMs = 0;
+		this.replaceBaseline = 0;
 		for (const line of this.lines) {
 			this.nextId = Math.max(this.nextId, line.id + 1);
 			this.committedThroughMs = Math.max(this.committedThroughMs, line.endMs);
@@ -64,25 +70,81 @@ export class CaptionModel {
 		this.revision++;
 	}
 
-	/** 追加流式增量文本；audioMs 为已处理音频时长，用于估算行级时间。 */
-	ingest(text: string, audioMs: number): void {
-		if (text === "") return;
-		if (audioMs <= this.committedThroughMs) return;
+	/** 推进当前流式行的音频覆盖区间（append / replace 共用）。 */
+	private extendStreamRange(coveredStartMs: number, coveredEndMs: number): void {
 		if (this.streamText === "") {
-			this.streamStartMs = audioMs;
-			this.streamEndMs = audioMs;
+			this.streamStartMs = Math.max(coveredStartMs, this.committedThroughMs);
+			this.streamEndMs = coveredEndMs;
 		} else {
-			this.streamEndMs = audioMs;
-		}
-		this.streamText += text;
-		if (!this.vadActive && this.streamEndMs - this.streamStartMs >= this.options.maxDurationMs) {
-			this.commitLines(this.streamStartMs, this.streamEndMs);
+			this.streamEndMs = Math.max(this.streamEndMs, coveredEndMs);
 		}
 	}
 
+	/** 无 VAD 时按最大时长硬切当前流式行；返回是否触发。 */
+	private hardSplitIfNeeded(): boolean {
+		if (this.vadActive) return false;
+		const duration = this.streamEndMs - this.streamStartMs;
+		if (duration < this.options.maxDurationMs) return false;
+		this.commitLines(this.streamStartMs, this.streamEndMs);
+		return true;
+	}
+
+	/** 追加流式增量文本（append 语义）；覆盖区间为音频时间。 */
+	ingest(text: string, coveredStartMs: number, coveredEndMs: number): void {
+		if (text === "" || coveredEndMs <= this.committedThroughMs) return;
+		this.extendStreamRange(coveredStartMs, coveredEndMs);
+		this.streamText += text;
+		this.hardSplitIfNeeded();
+	}
+
+	/** 替换当前流式文本（replace 语义：VoxNexus 最优假设快照，可修订）。 */
+	ingestReplace(text: string, coveredStartMs: number, coveredEndMs: number): void {
+		if (coveredEndMs <= this.committedThroughMs) return;
+		const visible = text.length > this.replaceBaseline ? text.slice(this.replaceBaseline) : "";
+		if (visible === "") {
+			if (this.streamText !== "") {
+				this.streamText = "";
+				this.streamStartMs = coveredEndMs;
+				this.streamEndMs = coveredEndMs;
+			}
+			return;
+		}
+		this.extendStreamRange(coveredStartMs, coveredEndMs);
+		this.streamText = visible;
+		if (this.hardSplitIfNeeded()) this.replaceBaseline = text.length;
+	}
+
+	/** 把段文本开头误入的标点回挂到上一行，避免标点串行到下一段。 */
+	private reattachLeadingPunctuation(text: string): string {
+		const match = LEADING_PUNCTUATION_RE.exec(text);
+		if (match === null) return text;
+		const lead = match[0].trim();
+		const rest = text.slice(match[0].length).trimStart();
+		if (lead === "") return rest;
+		const previous = this.lines[this.lines.length - 1];
+		if (!previous) return rest;
+		// finalized 行文本由复核模型决定，不再被流式标点就地改写（可能插到右引号/括号后或重复）。
+		if (previous.state !== "committed") return rest;
+		if (!TRAILING_PUNCTUATION_RE.test(previous.text)) {
+			// 替换行对象而非原地修改：CaptionRow 用 memo 浅比较 line，原地修改不会触发重渲染。
+			this.lines[this.lines.length - 1] = { ...previous, text: `${previous.text}${lead}` };
+			this.revision++;
+		}
+		return rest;
+	}
+
 	/** VAD 段确认：把当前流式文本按段边界提交为 committed 行。 */
-	commitForSegment(segmentId: number, startMs: number, endMs: number): void {
+	commitForSegment(segmentId: number, startMs: number, endMs: number, text?: string): void {
 		this.committedThroughMs = Math.max(this.committedThroughMs, endMs);
+		if (text !== undefined) {
+			// replace 语义引擎提供段内精确文本：直接用段边界作为提交区间。
+			this.streamText = this.reattachLeadingPunctuation(text);
+			this.streamStartMs = startMs;
+			this.streamEndMs = Math.max(startMs, endMs);
+			this.replaceBaseline = 0;
+			this.commitLines(startMs, endMs, segmentId);
+			return;
+		}
 		// 用流式时钟估算的区间（钳制到 VAD 段内）提交剩余文本，避免 7s 硬切后的
 		// 剩余文本回退到段首造成时间戳重叠/倒序，同时保证中点仍落在段内供复核匹配。
 		const estStart = this.streamStartMs;
@@ -155,24 +217,26 @@ export class CaptionModel {
 	/** 停止时复核超时的段：保留已有行并标记未复核；按段 id 或时间区间匹配。 */
 	markUnverified(segmentId: number, startMs?: number, endMs?: number): void {
 		let changed = false;
-		for (const line of this.lines) {
-			if (line.state !== "committed" || line.unverified) continue;
+		this.lines = this.lines.map((line) => {
+			if (line.state !== "committed" || line.unverified) return line;
 			const inRange =
 				startMs !== undefined &&
 				endMs !== undefined &&
 				midpoint(line) >= startMs &&
 				midpoint(line) <= endMs;
 			if (line.segmentId === segmentId || inRange) {
-				line.unverified = true;
 				changed = true;
+				return { ...line, unverified: true };
 			}
-		}
+			return line;
+		});
 		if (changed) this.revision++;
 	}
 
 	private commitLines(startMs: number, endMs: number, segmentId?: number): void {
 		const text = this.streamText.trim();
 		this.streamText = "";
+		this.replaceBaseline = 0;
 		if (text === "") return;
 		const pieces = segmentCommitted(text, this.options.maxWidth);
 		if (pieces.length === 0) return;

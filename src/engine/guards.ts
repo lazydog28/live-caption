@@ -49,35 +49,56 @@ export function isEngineEvent(data: unknown): data is EngineEvent {
 		case "ack":
 			return isNonNegativeInteger(data.session);
 		case "result": {
-			const { session, text, frames, lastChunk, final, ms } = data;
+			const {
+				session,
+				kind,
+				text,
+				textMode,
+				coveredStartMs,
+				coveredEndMs,
+				frames,
+				lastChunk,
+				final,
+				ms,
+			} = data;
+			const validKind =
+				(kind === "inference" &&
+					typeof frames === "number" &&
+					Number.isInteger(frames) &&
+					frames > 0) ||
+				(kind === "text" && frames === 0);
 			return (
 				isNonNegativeInteger(session) &&
 				typeof text === "string" &&
-				typeof frames === "number" &&
-				Number.isInteger(frames) &&
-				frames > 0 &&
+				(textMode === "append" || textMode === "replace") &&
+				isFiniteNumber(coveredStartMs) &&
+				isFiniteNumber(coveredEndMs) &&
+				coveredEndMs >= coveredStartMs &&
+				validKind &&
 				typeof lastChunk === "boolean" &&
 				typeof final === "boolean" &&
 				typeof ms === "number"
 			);
 		}
 		case "segment": {
-			const { session, segmentId, startMs, endMs } = data;
+			const { session, segmentId, startMs, endMs, text } = data;
 			return (
 				isNonNegativeInteger(session) &&
 				isNonNegativeInteger(segmentId) &&
 				isFiniteNumber(startMs) &&
 				isFiniteNumber(endMs) &&
-				endMs >= startMs
+				endMs >= startMs &&
+				(text === undefined || typeof text === "string")
 			);
 		}
 		case "error":
 			return isErrorFrame(data);
 		case "ready": {
-			const { encoder, decoder, vad, numThreads, crossOriginIsolated } = data;
+			const { encoder, decoder, joiner, vad, numThreads, crossOriginIsolated } = data;
 			return (
 				isSessionSignatures(encoder) &&
 				isSessionSignatures(decoder) &&
+				(joiner === null || isSessionSignatures(joiner)) &&
 				(vad === null || isSessionSignatures(vad)) &&
 				typeof numThreads === "number" &&
 				typeof crossOriginIsolated === "boolean"
@@ -111,9 +132,9 @@ export function isRefineEvent(data: unknown): data is RefineEvent {
 		case "error":
 			return isErrorFrame(data);
 		case "ready": {
-			const { sensevoice, numThreads, crossOriginIsolated } = data;
+			const { arch, numThreads, crossOriginIsolated } = data;
 			return (
-				isSessionSignatures(sensevoice) &&
+				(arch === "sensevoice" || arch === "voxnexus-offline") &&
 				typeof numThreads === "number" &&
 				typeof crossOriginIsolated === "boolean"
 			);

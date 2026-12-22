@@ -1,4 +1,5 @@
 import {
+	CheckIcon,
 	DatabaseIcon,
 	DownloadIcon,
 	FolderDownIcon,
@@ -14,14 +15,18 @@ import { useState } from "react";
 import { BUNDLE_HINT, BUNDLE_ICON } from "@/components/bundle-meta";
 import { DownloadProgressPanel } from "@/components/download-progress";
 import { ErrorAlert } from "@/components/error-alert";
+import { ModelScopeTokenField } from "@/components/modelscope-token-field";
 import { OfflineAppStatus } from "@/components/offline-app-status";
 import { SignatureTable } from "@/components/signature-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { useModelInstall } from "@/hooks/use-model-install";
+import { useModelSelection } from "@/hooks/use-model-selection";
 import { formatBytes } from "@/lib/format";
-import { type BundleKey, type ModelBundle, totalBytes } from "@/model/manifest";
+import { FAMILY_BUNDLES, FAMILY_META, FAMILY_ORDER, ROLE_LABEL } from "@/model/catalog";
+import { BUNDLE_BY_KEY, type BundleKey, type ModelBundle, totalBytes } from "@/model/manifest";
+import { hasInstalledStreaming, resolveSelection } from "@/model/selection";
 import type { InstalledModelRecord } from "@/model/types";
 
 const SOURCE_LABEL = {
@@ -37,12 +42,14 @@ interface BundleCardProps {
 	busyBundle: BundleKey | null;
 	armed: boolean;
 	dependencyMissing: boolean;
+	active: boolean;
 	onArm: () => void;
 	onDownload: () => void;
 	onImport: () => void;
 	onReimport: () => void;
 	onExport: () => void;
 	onRemove: () => void;
+	onSetActive: () => void;
 }
 
 function BundleCard({
@@ -53,12 +60,14 @@ function BundleCard({
 	busyBundle,
 	armed,
 	dependencyMissing,
+	active,
 	onArm,
 	onDownload,
 	onImport,
 	onReimport,
 	onExport,
 	onRemove,
+	onSetActive,
 }: BundleCardProps) {
 	const isBusyHere = busyBundle === bundle.key;
 	const bytes = totalBytes(bundle);
@@ -73,23 +82,47 @@ function BundleCard({
 					</span>
 					{bundle.name}
 					<span className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
-						{formatBytes(bytes)}
+						{ROLE_LABEL[bundle.role]} · {formatBytes(bytes)}
 					</span>
 					{record && (
 						<span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-normal text-emerald-600 dark:text-emerald-400">
 							已安装
 						</span>
 					)}
+					{active && (
+						<span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-normal text-amber-700 dark:text-amber-400">
+							当前使用
+						</span>
+					)}
+					{bundle.gated && (
+						<span className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
+							需 ModelScope 令牌
+						</span>
+					)}
 				</CardTitle>
 				<CardDescription>
 					{BUNDLE_HINT[bundle.key]}
-					{bundle.dependsOn ? "（安装时自动带上依赖包）" : ""}
+					{bundle.dependsOn ? "（从 ModelScope 下载时自动带上依赖包）" : ""}
 				</CardDescription>
+				{bundle.license && (
+					<p className="text-xs leading-relaxed text-muted-foreground">
+						许可：{bundle.license.name}（{bundle.license.note}）
+						<a
+							href={bundle.license.url}
+							target="_blank"
+							rel="noreferrer"
+							className="ml-1 underline underline-offset-2 hover:text-foreground"
+						>
+							了解 / 商用注册
+						</a>
+					</p>
+				)}
 			</CardHeader>
 			<CardContent className="flex flex-col gap-3">
 				{dependencyMissing && (
 					<p className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-						复核包需要 VAD 包才能生效：当前只有流式字幕（无标点、无定稿覆盖）。请先安装 VAD 切句包。
+						复核模型需要 VAD 切句包才能生效：当前只有流式字幕（无整段复核）。请先安装或导入 VAD
+						切句包（从 ModelScope 下载本包时会自动带上）。
 					</p>
 				)}
 				{record ? (
@@ -126,7 +159,25 @@ function BundleCard({
 							</ul>
 						</details>
 						<div className="flex flex-wrap items-center gap-2">
-							{bundle.key === "streaming" && (
+							{bundle.role !== "vad" &&
+								(active ? (
+									<Button type="button" variant="secondary" size="sm" disabled>
+										<CheckIcon data-icon="inline-start" />
+										当前使用
+									</Button>
+								) : (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={onSetActive}
+										disabled={busy !== null}
+									>
+										<CheckIcon data-icon="inline-start" />
+										设为当前
+									</Button>
+								))}
+							{record.source === "modelscope" && (
 								<Button
 									type="button"
 									variant="outline"
@@ -201,6 +252,11 @@ function BundleCard({
 					</>
 				) : (
 					<div className="flex flex-col gap-2.5">
+						{bundle.gated && (
+							<p className="text-xs text-muted-foreground">
+								该仓库为 ModelScope gated：下载前需在上方填写读取令牌，或改用本地目录导入。
+							</p>
+						)}
 						<div className="flex flex-wrap items-center gap-2">
 							<Button type="button" onClick={onDownload} disabled={busy !== null}>
 								{isBusyHere && busy === "downloading" ? (
@@ -234,22 +290,43 @@ function BundleCard({
 
 export function ModelManagerPage() {
 	const model = useModelInstall();
+	const { selection, setStreaming, setRefine } = useModelSelection();
 	const [armedId, setArmedId] = useState<BundleKey | null>(null);
 	const busy = model.busy;
-	const streamingInstalled = model.records.streaming !== null;
+	const streamingInstalled = hasInstalledStreaming(model.records);
+	const resolved = resolveSelection(selection, model.records);
+	const activeStreamingKey = resolved.streaming;
+	const activeStreamingBundle = activeStreamingKey ? BUNDLE_BY_KEY[activeStreamingKey] : null;
 	const quotaPercent = model.quota
 		? Math.min(100, Math.round((model.quota.usage / Math.max(1, model.quota.quota)) * 100))
 		: 0;
+
+	const isActive = (bundle: ModelBundle): boolean =>
+		(bundle.role === "streaming" && resolved.streaming === bundle.key) ||
+		(bundle.role === "refine" && resolved.refine === bundle.key);
+
+	const setActive = (bundle: ModelBundle): void => {
+		if (bundle.role === "streaming") {
+			// 校验结果跟随当前流式模型；切换后旧结果与校验 Worker 失效。
+			model.resetEngineCheck();
+			setStreaming(bundle.key);
+		} else if (bundle.role === "refine") {
+			setRefine(bundle.key);
+		}
+	};
 
 	return (
 		<main className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-4 px-4 py-5 sm:px-6">
 			<header className="flex flex-col gap-1.5">
 				<h1 className="font-heading text-xl font-semibold tracking-tight">模型管理</h1>
 				<p className="text-sm leading-relaxed text-muted-foreground">
-					三个独立模型包：实时基础包（约 227MB）、VAD 切句包（约 0.5MB）、非流式复核包（约
-					230MB）。下载后可离线使用；音频与模型都只在浏览器内处理，不上传。
+					按角色选择模型：流式模型与非流式复核模型可分别切换，FSMN-VAD 共用。推荐 VoxNexus
+					轻量族（流式约 28MB + 非流式约 32MB），FunASR 经典族为可选替代。下载后可离线使用；
+					音频与模型都只在浏览器内处理，不上传。
 				</p>
 			</header>
+
+			<ModelScopeTokenField />
 
 			{model.error && (
 				<ErrorAlert
@@ -270,31 +347,52 @@ export function ModelManagerPage() {
 					</CardContent>
 				</Card>
 			) : (
-				<div className="flex flex-col gap-3">
-					{model.bundles.map((bundle) => {
-						const record = model.records[bundle.key];
+				<div className="flex flex-col gap-5">
+					{FAMILY_ORDER.map((family) => {
+						const meta = FAMILY_META[family];
 						return (
-							<BundleCard
-								key={bundle.key}
-								bundle={bundle}
-								record={record}
-								pending={model.pending[bundle.key]}
-								busy={busy}
-								busyBundle={model.busyBundle}
-								armed={record !== null && armedId === bundle.key}
-								dependencyMissing={
-									bundle.key === "sensevoice" && record !== null && model.records.vad === null
-								}
-								onArm={() => setArmedId(bundle.key)}
-								onDownload={() => model.download(bundle.key)}
-								onImport={() => model.importLocal(bundle.key)}
-								onReimport={() => model.reimport(bundle.key)}
-								onExport={() => model.exportModel(bundle.key)}
-								onRemove={() => {
-									setArmedId(null);
-									model.remove(bundle.key);
-								}}
-							/>
+							<section key={family} className="flex flex-col gap-2.5">
+								<div className="flex flex-wrap items-center gap-2">
+									<h2 className="font-heading text-base font-semibold tracking-tight">
+										{meta.title}
+									</h2>
+									{meta.badge && (
+										<span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
+											{meta.badge}
+										</span>
+									)}
+								</div>
+								<p className="text-xs leading-relaxed text-muted-foreground">{meta.description}</p>
+								{FAMILY_BUNDLES[family].map((key) => {
+									const bundle = BUNDLE_BY_KEY[key];
+									const record = model.records[key];
+									return (
+										<BundleCard
+											key={key}
+											bundle={bundle}
+											record={record}
+											pending={model.pending[key]}
+											busy={busy}
+											busyBundle={model.busyBundle}
+											armed={record !== null && armedId === key}
+											dependencyMissing={
+												bundle.dependsOn === "vad" && record !== null && model.records.vad === null
+											}
+											active={isActive(bundle)}
+											onArm={() => setArmedId(key)}
+											onDownload={() => model.download(key)}
+											onImport={() => model.importLocal(key)}
+											onReimport={() => model.reimport(key)}
+											onExport={() => model.exportModel(key)}
+											onSetActive={() => setActive(bundle)}
+											onRemove={() => {
+												setArmedId(null);
+												model.remove(key);
+											}}
+										/>
+									);
+								})}
+							</section>
 						);
 					})}
 				</div>
@@ -304,8 +402,8 @@ export function ModelManagerPage() {
 				<div className="flex items-start gap-2.5 rounded-2xl border border-dashed bg-card/40 p-3.5 text-xs text-muted-foreground">
 					<HardDriveIcon className="mt-0.5 size-4 shrink-0" />
 					<p className="leading-relaxed">
-						尚未安装实时基础包。它是出字的前提（约 227MB）；VAD 与复核包可选，未安装时自动降级为 VAD
-						切句或纯流式 7s 硬切。
+						尚未安装任何流式模型。它是出字的前提（推荐 VoxNexus 流式约 28MB，或 FunASR 基础包约
+						227MB）；VAD 与复核模型可选，未安装时自动降级为 VAD 切句或纯流式 7s 硬切。
 					</p>
 				</div>
 			)}
@@ -317,9 +415,7 @@ export function ModelManagerPage() {
 					<CardHeader>
 						<CardTitle className="text-base">
 							{busy === "downloading" ? "下载进度" : "导出进度"}
-							{model.progressBundle
-								? ` · ${model.bundles.find((b) => b.key === model.progressBundle)?.name ?? ""}`
-								: ""}
+							{model.progressBundle ? ` · ${BUNDLE_BY_KEY[model.progressBundle].name}` : ""}
 						</CardTitle>
 						<CardDescription>
 							{busy === "downloading"
@@ -347,12 +443,13 @@ export function ModelManagerPage() {
 				</Card>
 			)}
 
-			{streamingInstalled && (
+			{streamingInstalled && activeStreamingKey && activeStreamingBundle && (
 				<Card className="bg-card/70 shadow-sm">
 					<CardHeader>
-						<CardTitle className="text-base">基础包引擎校验</CardTitle>
+						<CardTitle className="text-base">流式引擎校验 · {activeStreamingBundle.name}</CardTitle>
 						<CardDescription>
-							在 Worker 里建立 encoder / decoder session 并回报输入输出签名；不做推理。
+							在 Worker 里建立模型各图（encoder / decoder 等）的 session
+							并回报输入输出签名；不做推理。校验目标跟随当前流式模型。
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="flex flex-col gap-3">
@@ -361,7 +458,7 @@ export function ModelManagerPage() {
 								type="button"
 								variant="outline"
 								className="w-fit"
-								onClick={model.verify}
+								onClick={() => model.verify(activeStreamingKey)}
 								disabled={busy !== null}
 							>
 								<RefreshCwIcon data-icon="inline-start" />
@@ -396,6 +493,9 @@ export function ModelManagerPage() {
 								<div className="grid gap-3">
 									<SignatureTable title="Encoder" signatures={model.engine.result.encoder} />
 									<SignatureTable title="Decoder" signatures={model.engine.result.decoder} />
+									{model.engine.result.joiner && (
+										<SignatureTable title="Joiner" signatures={model.engine.result.joiner} />
+									)}
 								</div>
 							</>
 						)}

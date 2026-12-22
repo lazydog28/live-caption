@@ -15,8 +15,8 @@ import type {
 	EngineCommand,
 	EngineErrorCode,
 	EngineEvent,
-	EngineInitFrame,
 	EngineWorkerPort,
+	ParaformerEngineInitFrame,
 } from "./protocol.ts";
 import { StreamSession } from "./stream-session.ts";
 import { parseVadConfig, type VadConfig, validateVadSignatures } from "./vad/config.ts";
@@ -35,7 +35,7 @@ interface ParsedModel {
 }
 
 /** config.yaml 只解析一次，frontend / inference 共用同一份根映射。 */
-function parseModel(frame: EngineInitFrame): ParsedModel {
+function parseModel(frame: ParaformerEngineInitFrame): ParsedModel {
 	const root = parseYamlSubset(frame.configYaml);
 	const frontend = parseFrontendConfig(root);
 	const inference = parseInferenceConfig(root);
@@ -64,7 +64,7 @@ function validateModel(signatures: readonly SessionSignatures[], parsed: ParsedM
 	}
 }
 
-const host = new OrtWorkerHost<ParsedModel, StreamSession, EngineInitFrame, EngineEvent>({
+const host = new OrtWorkerHost<ParsedModel, StreamSession, ParaformerEngineInitFrame, EngineEvent>({
 	parse: parseModel,
 	validate: (parsed, signatures) => validateModel(signatures, parsed),
 	createSession: (session, parsed, ortHost) =>
@@ -88,6 +88,7 @@ const host = new OrtWorkerHost<ParsedModel, StreamSession, EngineInitFrame, Engi
 		t: "ready",
 		encoder: ortHost.signatures[0],
 		decoder: ortHost.signatures[1],
+		joiner: null,
 		vad: ortHost.signatures[2] ?? null,
 		numThreads: ortHost.numThreads,
 		crossOriginIsolated: self.crossOriginIsolated,
@@ -104,7 +105,15 @@ port.onmessage = (event) => {
 	const data: EngineCommand = event.data;
 	switch (data.t) {
 		case "init":
-			host.enqueue(() => host.init(data));
+			if (data.arch === "paraformer") {
+				host.enqueue(() => host.init(data));
+			} else {
+				port.postMessage({
+					t: "error",
+					code: "invalid-model",
+					detail: `Paraformer Worker 收到不支持的模型架构：${data.arch}`,
+				});
+			}
 			break;
 		case "start":
 			host.enqueue(() => host.start(data.session));

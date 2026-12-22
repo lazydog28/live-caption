@@ -9,7 +9,7 @@ import type { EngineMode } from "@/engine/dual-track";
 import { describeError } from "@/engine/errors";
 import type { EngineLoadState, EngineResultFrame } from "@/engine/types";
 import { useCaptionTracker } from "@/hooks/use-caption-tracker";
-import { useEngineSession } from "@/hooks/use-engine-session";
+import { useEngineSession, type ActiveModels } from "@/hooks/use-engine-session";
 import { DEFAULT_SETTINGS } from "@/storage/settings";
 
 import { feedLoop, feedSamples } from "./chunk-feeder";
@@ -69,6 +69,7 @@ export interface UseBenchResult {
 	modelState: BenchModelState;
 	ready: ReturnType<typeof useEngineSession>["ready"];
 	mode: EngineMode;
+	models: ActiveModels;
 	threads: BenchThreads;
 	phase: BenchPhase;
 	error: { message: string; detail?: string } | null;
@@ -116,6 +117,8 @@ export function useBench(): UseBenchResult {
 	const framesRef = useRef(0);
 	const lastMsRef = useRef<number | null>(null);
 	const textRef = useRef("");
+	/** replace 语义引擎已提交的段文本，用于拼出完整 live 文本。 */
+	const committedTextRef = useRef("");
 	const firstPushAtRef = useRef<number | null>(null);
 	const lastPushAtRef = useRef<number | null>(null);
 	const pushCountRef = useRef(0);
@@ -226,11 +229,15 @@ export function useBench(): UseBenchResult {
 	}, [publishLive, sampleInto, stopMemoryTimer]);
 
 	const handleResult = useCallback((frame: EngineResultFrame) => {
-		msRef.current.push(frame.ms);
-		resultsRef.current += 1;
-		framesRef.current += frame.frames;
-		lastMsRef.current = frame.ms;
-		textRef.current += frame.text;
+		// 耗时 / 帧数只统计真实 encoder 输入；text 帧是没有新推理的文本快照。
+		if (frame.kind === "inference") {
+			msRef.current.push(frame.ms);
+			resultsRef.current += 1;
+			framesRef.current += frame.frames;
+			lastMsRef.current = frame.ms;
+		}
+		if (frame.textMode === "replace") textRef.current = committedTextRef.current + frame.text;
+		else textRef.current += frame.text;
 		if (firstTextAtRef.current === null && frame.text !== "") {
 			firstTextAtRef.current = performance.now();
 		}
@@ -259,10 +266,15 @@ export function useBench(): UseBenchResult {
 		{
 			onResult: (frame) => {
 				handleResult(frame);
-				if (captionsRef.current) captionOnResult(frame, audioMsRef.current());
+				if (captionsRef.current) captionOnResult(frame);
 			},
 			onAck: handleAck,
 			onSegment: (frame) => {
+				// replace 语义引擎由段事件携带精确段文本：已提交部分不再属于 live 快照。
+				if (frame.text !== undefined) {
+					committedTextRef.current += frame.text;
+					textRef.current = committedTextRef.current;
+				}
 				if (captionsRef.current) captionOnSegment(frame);
 			},
 			onFinalized: (frame) => {
@@ -272,8 +284,8 @@ export function useBench(): UseBenchResult {
 				handleStopped();
 				if (captionsRef.current) captionOnStopped(audioMsRef.current());
 			},
-			onGraceExpired: () => {
-				if (captionsRef.current) captionExpireGrace(audioMsRef.current());
+			onGraceExpired: (hadRefine) => {
+				if (captionsRef.current) captionExpireGrace(audioMsRef.current(), hadRefine);
 			},
 			onError: () => {
 				// 故障收尾的未复核标记与落盘已由 useEngineSession 的 teardown 触发。
@@ -292,6 +304,7 @@ export function useBench(): UseBenchResult {
 		push: sessionPush,
 		stop: sessionStop,
 		mode,
+		models,
 	} = session;
 
 	useEffect(() => {
@@ -311,6 +324,7 @@ export function useBench(): UseBenchResult {
 		framesRef.current = 0;
 		lastMsRef.current = null;
 		textRef.current = "";
+		committedTextRef.current = "";
 		firstPushAtRef.current = null;
 		lastPushAtRef.current = null;
 		pushCountRef.current = 0;
@@ -438,6 +452,7 @@ export function useBench(): UseBenchResult {
 		modelState: session.state,
 		ready: session.ready,
 		mode: session.mode,
+		models,
 		threads,
 		phase,
 		error: session.error,

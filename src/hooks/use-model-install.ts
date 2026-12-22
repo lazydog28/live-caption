@@ -1,29 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { startEngine } from "@/engine/engine-client";
+import { buildStreamingInitInput } from "@/engine/init-input";
 import type { EngineClientHandle, EngineReadyResult } from "@/engine/types";
-import { normalizeModelError, type ModelError, type ModelStage } from "@/model/errors";
+import { modelError, normalizeModelError, type ModelError, type ModelStage } from "@/model/errors";
 import {
 	BUNDLE_BY_KEY,
 	BUNDLES,
-	STREAMING_BUNDLE,
+	BUNDLE_KEYS,
+	expandWithDependencies,
 	type BundleKey,
 	type ModelBundle,
 } from "@/model/manifest";
 import {
+	emptyInstalledRecords,
 	exportModelToLocalDirectory,
 	getPendingDownload,
 	getQuota,
 	importLocalDirectory,
 	installFromModelScope,
 	listInstalled,
-	loadBundleFiles,
+	loadStreamingModel,
 	persistStorage,
 	removeModel,
 	replaceLocalDirectory,
 	type PendingDownload,
 } from "@/model/model-manager";
-import type { DownloadProgress, InstalledModelRecord, StorageQuota } from "@/model/types";
+import type { InstalledRecords } from "@/model/selection";
+import type { DownloadProgress, StorageQuota } from "@/model/types";
+import { modelScopeTokenStore } from "@/storage/modelscope-token";
 
 export type ModelBusy =
 	| "downloading"
@@ -40,19 +46,33 @@ export type EngineCheckState =
 	| { state: "error"; message: string; detail?: string };
 
 const ENGINE_IDLE: EngineCheckState = { state: "idle" };
-const EMPTY_RECORDS: Record<BundleKey, InstalledModelRecord | null> = {
-	streaming: null,
-	vad: null,
-	sensevoice: null,
-};
 
-export type BundleRecords = Record<BundleKey, InstalledModelRecord | null>;
+function focusModelScopeTokenField(): void {
+	// 延迟到 toast 点击的焦点处理结束后再定位，避免被 Sonner 的按钮焦点覆盖。
+	window.setTimeout(() => {
+		const input = document.getElementById("modelscope-token");
+		if (!(input instanceof HTMLInputElement)) return;
+		input.scrollIntoView({ behavior: "smooth", block: "center" });
+		input.focus({ preventScroll: true });
+	}, 50);
+}
+
+function emptyPending(): BundlePending {
+	return {
+		streaming: null,
+		vad: null,
+		sensevoice: null,
+		"voxnexus-streaming": null,
+		"voxnexus-offline": null,
+	};
+}
+
 export type BundlePending = Record<BundleKey, PendingDownload | null>;
 
 export interface UseModelInstallResult {
 	initializing: boolean;
 	bundles: readonly ModelBundle[];
-	records: BundleRecords;
+	records: InstalledRecords;
 	pending: BundlePending;
 	progress: DownloadProgress | null;
 	progressBundle: BundleKey | null;
@@ -68,7 +88,9 @@ export interface UseModelInstallResult {
 	importLocal: (key: BundleKey) => void;
 	reimport: (key: BundleKey) => void;
 	remove: (key: BundleKey) => void;
-	verify: () => void;
+	verify: (key: BundleKey) => void;
+	/** 清空引擎校验结果并释放校验 Worker。 */
+	resetEngineCheck: () => void;
 	persist: () => void;
 	clearError: () => void;
 }
@@ -78,20 +100,23 @@ interface ActionOptions {
 	/** 跟踪下载 / 导出进度。 */
 	progress?: boolean;
 	abortedNotice?: string;
+	/** 失败 / 取消时额外提示（如重新下载失败但旧模型仍可用）。 */
+	failureNotice?: string;
 	onAborted?: () => void;
 	before?: () => void;
+}
+
+function withNotice(notice: string | undefined, extra: string | undefined): string | undefined {
+	if (extra === undefined) return notice;
+	return notice ? `${notice} ${extra}` : extra;
 }
 
 type ActionKind = "downloading" | "exporting" | "importing" | "removing";
 
 export function useModelInstall(): UseModelInstallResult {
 	const [initializing, setInitializing] = useState(true);
-	const [records, setRecords] = useState<BundleRecords>(EMPTY_RECORDS);
-	const [pending, setPending] = useState<BundlePending>({
-		streaming: null,
-		vad: null,
-		sensevoice: null,
-	});
+	const [records, setRecords] = useState<InstalledRecords>(emptyInstalledRecords);
+	const [pending, setPending] = useState<BundlePending>(emptyPending);
 	const [progress, setProgress] = useState<DownloadProgress | null>(null);
 	const [progressBundle, setProgressBundle] = useState<BundleKey | null>(null);
 	const [busy, setBusy] = useState<ModelBusy>(null);
@@ -102,7 +127,7 @@ export function useModelInstall(): UseModelInstallResult {
 	const [engine, setEngine] = useState<EngineCheckState>(ENGINE_IDLE);
 
 	const busyRef = useRef<ModelBusy>(null);
-	const recordsRef = useRef<BundleRecords>(EMPTY_RECORDS);
+	const recordsRef = useRef<InstalledRecords>(emptyInstalledRecords());
 	const abortRef = useRef<AbortController | null>(null);
 	const engineRef = useRef<EngineClientHandle | null>(null);
 	const persistRequestedRef = useRef(false);
@@ -114,7 +139,7 @@ export function useModelInstall(): UseModelInstallResult {
 		setBusyBundle(key);
 	}, []);
 
-	const updateRecords = useCallback((next: BundleRecords) => {
+	const updateRecords = useCallback((next: InstalledRecords) => {
 		recordsRef.current = next;
 		setRecords(next);
 	}, []);
@@ -132,20 +157,24 @@ export function useModelInstall(): UseModelInstallResult {
 		engineRef.current = null;
 	}, []);
 
+	const resetEngineCheck = useCallback(() => {
+		disposeEngineCheck();
+		setEngine(ENGINE_IDLE);
+	}, [disposeEngineCheck]);
+
 	const refresh = useCallback(async () => {
 		try {
 			const installed = await listInstalled();
-			const [pendingStreaming, pendingVad, pendingSenseVoice] = await Promise.all([
-				installed.streaming ? Promise.resolve(null) : getPendingDownload(BUNDLE_BY_KEY.streaming),
-				installed.vad ? Promise.resolve(null) : getPendingDownload(BUNDLE_BY_KEY.vad),
-				installed.sensevoice ? Promise.resolve(null) : getPendingDownload(BUNDLE_BY_KEY.sensevoice),
-			]);
+			const entries = await Promise.all(
+				BUNDLE_KEYS.map(async (key): Promise<readonly [BundleKey, PendingDownload | null]> => [
+					key,
+					installed[key] ? null : await getPendingDownload(BUNDLE_BY_KEY[key]),
+				]),
+			);
 			updateRecords(installed);
-			setPending({
-				streaming: pendingStreaming,
-				vad: pendingVad,
-				sensevoice: pendingSenseVoice,
-			});
+			const nextPending = emptyPending();
+			for (const [key, value] of entries) nextPending[key] = value;
+			setPending(nextPending);
 			// 启动后检测到已安装模型时自动申请持久化（每个会话只尝试一次）；
 			// 安装流程内与手动按钮另有申请入口。
 			const hasInstalled = Object.values(installed).some((record) => record !== null);
@@ -202,15 +231,34 @@ export function useModelInstall(): UseModelInstallResult {
 			options.before?.();
 			task(controller.signal, setProgress)
 				.then((successNotice) => {
-					if (successNotice) setNotice(successNotice);
+					if (!successNotice) return;
+					setNotice(successNotice);
+					toast.success(successNotice);
 				})
 				.catch((raw: unknown) => {
 					const normalized = normalizeModelError(raw, options.stage);
 					if (normalized.code === "aborted") {
-						if (options.abortedNotice) setNotice(options.abortedNotice);
+						const notice = withNotice(options.abortedNotice, options.failureNotice);
+						if (notice) setNotice(notice);
 						options.onAborted?.();
 					} else {
 						setError(normalized);
+						if (normalized.code === "auth") {
+							toast.error("需要有效的 ModelScope 读取令牌", {
+								description: withNotice(
+									normalized.detail ?? "请在模型管理或引导页更新读取令牌后重试。",
+									options.failureNotice,
+								),
+								action: {
+									label: "填写令牌",
+									onClick: () => focusModelScopeTokenField(),
+								},
+							});
+						} else {
+							toast.error(normalized.message, {
+								description: withNotice(normalized.detail, options.failureNotice),
+							});
+						}
 					}
 				})
 				.finally(() => {
@@ -228,7 +276,20 @@ export function useModelInstall(): UseModelInstallResult {
 
 	const download = useCallback(
 		(key: BundleKey) => {
+			if (busyRef.current) return;
 			const bundle = BUNDLE_BY_KEY[key];
+			const gatedTarget = expandWithDependencies(bundle).find((target) => target.gated);
+			// 令牌缺失的权威检查在下载器；这里提前拦截只是为了给出可点击「填写令牌」的提示。
+			if (gatedTarget && modelScopeTokenStore.getSnapshot() === "") {
+				const authError = modelError("auth", `${gatedTarget.name} 需要 ModelScope 读取权限 token`);
+				setError(authError);
+				setNotice(null);
+				toast.error("需要 ModelScope 读取令牌", {
+					description: `${gatedTarget.name} 来自 gated 仓库，请先在上方填写读取令牌，或改用本地目录导入。`,
+					action: { label: "填写令牌", onClick: focusModelScopeTokenField },
+				});
+				return;
+			}
 			runAction(
 				"downloading",
 				key,
@@ -236,20 +297,22 @@ export function useModelInstall(): UseModelInstallResult {
 					// 显式点击「重新下载 / 修复」时强制全量重下请求的 bundle。
 					await installFromModelScope(bundle, { onProgress }, signal, true);
 					await refresh();
-					setEngine(ENGINE_IDLE);
-					return key === "sensevoice"
-						? "复核包已下载并校验（VAD 包一并安装）。"
+					resetEngineCheck();
+					return bundle.role === "refine"
+						? `${bundle.name}已下载并校验（VAD 包一并安装）。`
 						: `${bundle.name}已下载并校验。`;
 				},
 				{
 					stage: "download",
 					progress: true,
 					abortedNotice: "下载已取消；已下载的分片会保留，可继续。",
+					// 重新下载在落位前失败时不会动旧模型，明确告知用户仍可使用。
+					failureNotice: recordsRef.current[key] ? "原有模型未受影响，仍可使用。" : undefined,
 					onAborted: () => void refresh(),
 				},
 			);
 		},
-		[refresh, runAction],
+		[refresh, resetEngineCheck, runAction],
 	);
 
 	const exportModel = useCallback(
@@ -275,19 +338,30 @@ export function useModelInstall(): UseModelInstallResult {
 	const importLocal = useCallback(
 		(key: BundleKey) => {
 			const bundle = BUNDLE_BY_KEY[key];
+			if (bundle.dependsOn && !recordsRef.current[bundle.dependsOn]) {
+				const dependency = BUNDLE_BY_KEY[bundle.dependsOn];
+				setNotice(null);
+				setError(
+					modelError(
+						"dependency-missing",
+						`${bundle.name}依赖${dependency.name}：本地目录导入不会自动带上依赖包，请先导入${dependency.name}`,
+					),
+				);
+				return;
+			}
 			runAction(
 				"importing",
 				key,
 				async () => {
 					await importLocalDirectory(bundle);
 					await refresh();
-					setEngine(ENGINE_IDLE);
+					resetEngineCheck();
 					return "已导入本地模型目录（只保存目录句柄，不复制文件）。";
 				},
 				{ stage: "import" },
 			);
 		},
-		[refresh, runAction],
+		[refresh, resetEngineCheck, runAction],
 	);
 
 	const reimport = useCallback(
@@ -300,13 +374,13 @@ export function useModelInstall(): UseModelInstallResult {
 				async () => {
 					await replaceLocalDirectory(bundle);
 					await refresh();
-					setEngine(ENGINE_IDLE);
+					resetEngineCheck();
 					return "已更新目录句柄。";
 				},
 				{ stage: "import" },
 			);
 		},
-		[refresh, runAction],
+		[refresh, resetEngineCheck, runAction],
 	);
 
 	const remove = useCallback(
@@ -326,50 +400,51 @@ export function useModelInstall(): UseModelInstallResult {
 				},
 				{
 					stage: "remove",
-					before: () => {
-						disposeEngineCheck();
-						setEngine(ENGINE_IDLE);
-					},
+					before: resetEngineCheck,
 				},
 			);
 		},
-		[disposeEngineCheck, refresh, runAction],
+		[refresh, resetEngineCheck, runAction],
 	);
 
-	const verify = useCallback(() => {
-		const record = recordsRef.current.streaming;
-		if (!record || busyRef.current) return;
-		updateBusy("loading-engine", "streaming");
-		setError(null);
-		setNotice(null);
-		disposeEngineCheck();
-		setEngine({ state: "loading" });
-		loadBundleFiles(record, STREAMING_BUNDLE)
-			.then((files) => {
-				// 读 227MB 期间可能已切走页面：不再建 worker。
-				if (unmountedRef.current) return;
-				engineRef.current = startEngine(files, {
-					onReady: (result) => {
-						setEngine({ state: "ready", result });
-						updateBusy(null);
-					},
-					onError: (failure) => {
-						disposeEngineCheck();
-						setEngine({
-							state: "error",
-							message: failure.message,
-							detail: failure.detail,
-						});
-						updateBusy(null);
-					},
+	const verify = useCallback(
+		(key: BundleKey) => {
+			const record = recordsRef.current[key];
+			if (!record || busyRef.current) return;
+			if (BUNDLE_BY_KEY[key].role !== "streaming") return;
+			updateBusy("loading-engine", key);
+			setError(null);
+			setNotice(null);
+			disposeEngineCheck();
+			setEngine({ state: "loading" });
+			loadStreamingModel(record)
+				.then((loaded) => {
+					// 读模型期间可能已切走页面：不再建 worker。
+					if (unmountedRef.current) return;
+					engineRef.current = startEngine(buildStreamingInitInput(loaded), {
+						onReady: (result) => {
+							setEngine({ state: "ready", result });
+							updateBusy(null);
+						},
+						onError: (failure) => {
+							disposeEngineCheck();
+							setEngine({
+								state: "error",
+								message: failure.message,
+								detail: failure.detail,
+							});
+							updateBusy(null);
+						},
+					});
+				})
+				.catch((raw: unknown) => {
+					const normalized = normalizeModelError(raw, "load");
+					setEngine({ state: "error", message: normalized.message, detail: normalized.detail });
+					updateBusy(null);
 				});
-			})
-			.catch((raw: unknown) => {
-				const normalized = normalizeModelError(raw, "load");
-				setEngine({ state: "error", message: normalized.message, detail: normalized.detail });
-				updateBusy(null);
-			});
-	}, [disposeEngineCheck, updateBusy]);
+		},
+		[disposeEngineCheck, updateBusy],
+	);
 
 	const persist = useCallback(() => {
 		persistStorage()
@@ -406,6 +481,7 @@ export function useModelInstall(): UseModelInstallResult {
 		reimport,
 		remove,
 		verify,
+		resetEngineCheck,
 		persist,
 		clearError,
 	};

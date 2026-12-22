@@ -24,8 +24,18 @@ export type PcmFrame = PcmPayload & { t: "pcm" };
 /** 主线程 → worklet。 */
 export type CaptureCommand = { t: "stop" };
 
+/** 软件 AEC3 统计载荷：worklet 约每秒上报一次。 */
+export interface AecStatsPayload {
+	delayMs: number | null;
+	erleDb: number | null;
+}
+
 /** worklet → 主线程。 */
-export type CaptureEvent = PcmFrame | { t: "stopped" };
+export type CaptureEvent =
+	| PcmFrame
+	| { t: "stopped" }
+	| ({ t: "stats" } & AecStatsPayload)
+	| { t: "aec-error"; message: string };
 
 /** 必须携带 1 个 transfer 的帧（单 buffer 载荷）。 */
 type WithBuffer<T> = Extract<T, { buffer: ArrayBuffer }>;

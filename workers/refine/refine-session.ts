@@ -1,22 +1,26 @@
-// 一次精修会话：拥有段 PCM 窗口、SenseVoice runner 与会话代际。
+// 一次精修会话：拥有段 PCM 窗口、整段复核执行器（SenseVoice / VoxNexus offline）与会话代际。
 // 窗口的绝对采样偏移与流式 Worker 的 VAD 时钟同原点（主线程保证两 Worker 收到相同 PCM 帧）。
 import { SAMPLE_RATE } from "../audio-constants.ts";
 import { pcmFrameError } from "../pcm.ts";
 import type { PcmPayload } from "../protocol.ts";
 import { PcmWindow } from "./pcm-window.ts";
 import type { RefineEvent } from "./protocol.ts";
-import type { SenseVoiceRunner } from "./sensevoice/runner.ts";
 
 export type RefineSessionEvent = Extract<RefineEvent, { t: "finalized" | "stopped" | "error" }>;
 
+/** 整段复核执行器：SenseVoice CTC 与 VoxNexus offline transducer 共用该接口。 */
+export interface SegmentTranscriber {
+	transcribe(samples: Float32Array): Promise<string>;
+}
+
 export interface RefineSessionDeps {
-	runner: SenseVoiceRunner;
+	runner: SegmentTranscriber;
 	emit: (event: RefineSessionEvent) => void;
 }
 
 export class RefineSession {
 	readonly session: number;
-	private readonly runner: SenseVoiceRunner;
+	private readonly runner: SegmentTranscriber;
 	private readonly window = new PcmWindow();
 	private readonly emit: (event: RefineSessionEvent) => void;
 	private closed = false;

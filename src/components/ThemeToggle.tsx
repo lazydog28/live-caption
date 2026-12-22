@@ -1,5 +1,5 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +9,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useLocalStorageStore } from "@/hooks/use-local-storage-store";
 import { createLocalStorageStore } from "@/lib/local-storage-store";
 
 type Theme = "light" | "dark" | "system";
@@ -27,11 +28,7 @@ const themeStore = createLocalStorageStore<Theme>({
 
 export function ThemeToggle() {
 	// 服务端与首屏统一渲染 system，水合后再读取本地偏好，避免与内联脚本的 SSR 输出不一致。
-	const theme = useSyncExternalStore(
-		themeStore.subscribe,
-		themeStore.getSnapshot,
-		themeStore.getServerSnapshot,
-	);
+	const theme = useLocalStorageStore(themeStore);
 
 	useEffect(() => {
 		const media = window.matchMedia("(prefers-color-scheme: dark)");

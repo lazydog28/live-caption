@@ -1,20 +1,15 @@
 // 一次流式会话的状态与事件序列：攒块缓冲 / FeatureStream / InferencePipeline / VadRunner /
 // 段计数器 / 代际。对外只有 push(pcm) / stop() / dispose()，事件经注入的 emit 发出。
 // 补尾逻辑只有 flushTail 一处，push(final) 与 stop() 共用，靠 FeatureStream.isFinalized 保证幂等。
-import { STREAM_CHUNK_SAMPLES } from "../audio-constants.ts";
-import { describeError } from "../ort/errors.ts";
+import { SAMPLE_RATE, STREAM_CHUNK_SAMPLES } from "../audio-constants.ts";
 import { pcmFrameError } from "../pcm.ts";
 import type { PcmPayload } from "../protocol.ts";
 import type { EncoderInput, FeatureStream } from "./frontend/stream.ts";
 import type { InferencePipeline } from "./inference/pipeline.ts";
-import type { EngineErrorCode, EngineEvent } from "./protocol.ts";
+import { StreamSessionCore, type PendingSegment, type StreamSessionEvent } from "./session-core.ts";
 import type { VadRunner } from "./vad/runner.ts";
 
-/** 会话对外的事件（已带代际与段序号）；Worker 侧只做 postMessage 透传。 */
-export type StreamSessionEvent = Extract<
-	EngineEvent,
-	{ t: "ack" | "result" | "segment" | "stopped" | "error" }
->;
+export type { StreamSessionEvent };
 
 export interface StreamSessionDeps {
 	stream: FeatureStream;
@@ -24,70 +19,55 @@ export interface StreamSessionDeps {
 	emit: (event: StreamSessionEvent) => void;
 }
 
-export class StreamSession {
-	readonly session: number;
+export class StreamSession extends StreamSessionCore {
 	private readonly stream: FeatureStream;
 	private readonly pipeline: InferencePipeline;
 	private readonly vad: VadRunner | null;
-	private readonly emit: (event: StreamSessionEvent) => void;
 	/** 流式攒块缓冲（[-1,1] float32）。 */
 	private readonly accumulator = new Float32Array(STREAM_CHUNK_SAMPLES);
 	private accumulated = 0;
-	private segmentCounter = 0;
-	/** 当前帧 Int16 → [-1,1] float32 的持久 scratch（VAD 前端会先拷走，不保留入参引用）。 */
-	private frameScratch = new Float32Array(0);
-	/** true = 已收尾 / 已出错：后续 pcm 只回 ack，不再推理。 */
-	private closed = false;
+	private acceptedSamples = 0;
 
 	constructor(session: number, deps: StreamSessionDeps) {
-		this.session = session;
+		super(session, deps.emit);
 		this.stream = deps.stream;
 		this.pipeline = deps.pipeline;
 		this.vad = deps.vad;
-		this.emit = deps.emit;
 	}
 
-	private toFloat(int16: Int16Array): Float32Array {
-		if (this.frameScratch.length < int16.length) {
-			this.frameScratch = new Float32Array(int16.length);
-		}
-		const out = this.frameScratch.subarray(0, int16.length);
-		for (let i = 0; i < int16.length; i++) out[i] = int16[i] / 32768;
-		return out;
-	}
-
-	private fail(code: EngineErrorCode, error: unknown): void {
-		this.closed = true;
+	protected onFailed(): void {
 		this.accumulated = 0;
-		this.emit({ t: "error", session: this.session, code, detail: describeError(error) });
 	}
 
-	private emitSegments(segments: readonly { startMs: number; endMs: number }[]): void {
-		for (const segment of segments) {
-			this.emit({
-				t: "segment",
-				session: this.session,
-				segmentId: this.segmentCounter++,
-				startMs: segment.startMs,
-				endMs: segment.endMs,
-			});
-		}
+	protected commitSegment(_segment: PendingSegment): undefined {
+		return undefined;
 	}
 
 	/** 逐 encoder 输入推理；每个输入恰 1 个 result，ms 只量该次推理。 */
 	private async runInputs(inputs: readonly EncoderInput[], final: boolean): Promise<void> {
 		for (const input of inputs) {
+			const totalMs = (this.acceptedSamples * 1000) / SAMPLE_RATE;
+			const coveredEndMs = input.lastChunk
+				? Math.max(totalMs, input.coveredStartMs)
+				: Math.min(totalMs, input.coveredEndMs);
+			const coveredStartMs = Math.max(0, Math.min(coveredEndMs, input.coveredStartMs));
+			this.coveredThroughMs = Math.max(this.coveredThroughMs, coveredEndMs);
 			const startedAt = performance.now();
 			const { text } = await this.pipeline.run(input);
 			this.emit({
 				t: "result",
 				session: this.session,
+				kind: "inference",
 				text,
+				textMode: "append",
+				coveredStartMs,
+				coveredEndMs,
 				frames: input.frames,
 				lastChunk: input.lastChunk,
 				final,
 				ms: performance.now() - startedAt,
 			});
+			this.flushCoveredSegments(false);
 		}
 	}
 
@@ -135,11 +115,12 @@ export class StreamSession {
 			return;
 		}
 		const int16 = new Int16Array(frame.buffer, 0, frame.sampleCount);
+		this.acceptedSamples += frame.sampleCount;
 		try {
 			const float = this.toFloat(int16);
 			await this.accumulate(float);
 			if (frame.final) await this.flushTail();
-			if (this.vad) this.emitSegments(await this.vad.process(float, frame.final));
+			if (this.vad) this.enqueueSegments(await this.vad.process(float, frame.final));
 		} catch (error) {
 			this.fail("inference", error);
 			this.emit({ t: "ack", session: this.session });
@@ -161,11 +142,12 @@ export class StreamSession {
 		// 补尾失败也要把 VAD 尾段发出来。
 		if (wasOpen && this.vad) {
 			try {
-				this.emitSegments(await this.vad.process(new Float32Array(0), true));
+				this.enqueueSegments(await this.vad.process(new Float32Array(0), true));
 			} catch (error) {
 				this.fail("inference", error);
 			}
 		}
+		if (wasOpen) this.flushCoveredSegments(true);
 		this.closed = true;
 		this.accumulated = 0;
 		this.emit({ t: "stopped", session: this.session });
@@ -175,5 +157,6 @@ export class StreamSession {
 	dispose(): void {
 		this.closed = true;
 		this.accumulated = 0;
+		this.clearPendingSegments();
 	}
 }

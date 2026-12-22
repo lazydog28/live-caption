@@ -1,22 +1,30 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback } from "react";
 
-import { normalizeSettings, settingsStore, type CaptionSettings } from "@/storage/settings";
+import type { CaptureSourceKind } from "@/audio/types";
+import { useLocalStorageStore } from "@/hooks/use-local-storage-store";
+import { settingsStore, type CaptionSettings } from "@/storage/settings";
 
 export interface UseCaptionSettingsResult {
 	settings: CaptionSettings;
 	setMaxWidth: (maxWidth: number) => void;
+	setSource: (source: CaptureSourceKind) => void;
+	setSoftwareAec: (softwareAec: boolean) => void;
 }
 
 export function useCaptionSettings(): UseCaptionSettingsResult {
-	const settings = useSyncExternalStore(
-		settingsStore.subscribe,
-		settingsStore.getSnapshot,
-		settingsStore.getServerSnapshot,
-	);
+	const settings = useLocalStorageStore(settingsStore);
 
 	const setMaxWidth = useCallback((maxWidth: number) => {
-		settingsStore.write(normalizeSettings({ maxWidth }));
+		settingsStore.update({ maxWidth });
 	}, []);
 
-	return { settings, setMaxWidth };
+	const setSource = useCallback((source: CaptureSourceKind) => {
+		settingsStore.update({ source });
+	}, []);
+
+	const setSoftwareAec = useCallback((softwareAec: boolean) => {
+		settingsStore.update({ softwareAec });
+	}, []);
+
+	return { settings, setMaxWidth, setSource, setSoftwareAec };
 }

@@ -7,15 +7,15 @@ export type EngineMode = "streaming" | "vad" | "dual";
 
 export interface InstalledBundles {
 	vad: boolean;
-	sensevoice: boolean;
+	refine: boolean;
 }
 
 /**
  * 降级门控：复核包依赖 VAD 包才有意义；refineEnabled=false 可显式关闭精修轨。
- * 基础包缺失由装载层提前处理为 unavailable，不属于运行模式。
+ * 无流式模型由装载层提前处理为 unavailable，不属于运行模式。
  */
 export function resolveEngineMode(installed: InstalledBundles, refineEnabled: boolean): EngineMode {
-	if (refineEnabled && installed.sensevoice && installed.vad) return "dual";
+	if (refineEnabled && installed.refine && installed.vad) return "dual";
 	return installed.vad ? "vad" : "streaming";
 }
 
@@ -48,14 +48,14 @@ export interface RefineTrack {
 export interface DualTrackDeps {
 	engine: EngineTrack;
 	refine: RefineTrack | null;
-	/** 宽限到期 / 故障收尾：把未复核段标未复核、提交剩余流式文本并落盘。 */
-	onGraceExpired: () => void;
+	/** 宽限到期 / 故障收尾：存在复核轨时把未复核段标未复核；始终提交剩余流式文本并落盘。 */
+	onGraceExpired: (hadRefine: boolean) => void;
 }
 
 export class DualTrack {
 	private readonly engine: EngineTrack;
 	private readonly refine: RefineTrack | null;
-	private readonly onGraceExpired: () => void;
+	private readonly onGraceExpired: (hadRefine: boolean) => void;
 	/** 唯一未到期定时器句柄：60s 兜底与 5s 宽限互相取代。 */
 	private timer: number | null = null;
 	/** 收尾阶段：避免重复 stop 覆盖已到位的宽限定时器。 */
@@ -135,7 +135,7 @@ export class DualTrack {
 		} catch {
 			// 精修 Worker 已不可用。
 		}
-		this.onGraceExpired();
+		this.onGraceExpired(this.refine !== null);
 	}
 
 	/** 卸载 / 重建：撤销未到期的定时器。 */

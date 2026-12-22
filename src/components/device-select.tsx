@@ -32,7 +32,7 @@ export function DeviceSelect(props: DeviceSelectProps) {
 					onChange={(event) => onChange(event.target.value)}
 				>
 					<option value="">
-						{labeled ? "系统默认" : "默认麦克风（开始一次录音后可见设备名称）"}
+						{labeled ? "系统默认" : "默认麦克风（开始一次收音后可见设备名称）"}
 					</option>
 					{namedDevices.map((device) => (
 						<option key={device.deviceId} value={device.deviceId}>
@@ -54,7 +54,7 @@ export function DeviceSelect(props: DeviceSelectProps) {
 			</div>
 			<FieldDescription>
 				{disabled
-					? "先停止录音再切换设备。"
+					? "先停止收音再切换设备。"
 					: labeled
 						? "选择输入设备；设备变化时自动刷新。"
 						: "首次授权后会显示设备名称。"}

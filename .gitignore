@@ -30,3 +30,5 @@ pnpm-debug.log*
 # generated assets
 public/ort/
 public/pcm-capture.js
+public/aec-capture.js
+public/aec/

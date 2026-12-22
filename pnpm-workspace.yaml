@@ -4,6 +4,8 @@
 # 显式拒绝，避免每次 install 被 strictDepBuilds 报 ERR_PNPM_IGNORED_BUILDS。
 allowBuilds:
   protobufjs: false
+  # esbuild 用于打包软件 AEC3 的 AudioWorklet 单文件产物（scripts/build-aec-worklet.mjs）。
+  esbuild: true
 
 # 脚本执行前不自动做依赖校验安装：lockfile 与 node_modules 已就绪时直接跑脚本，
 # 避免离线或代理受限环境下 pnpm run 卡在 verify-deps-before-run-install。

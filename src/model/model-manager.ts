@@ -15,13 +15,23 @@ import {
 	type BundleKey,
 	type FileRole,
 	type ModelBundle,
+	SENSEVOICE_BUNDLE,
+	STREAMING_BUNDLE,
+	type SenseVoiceRole,
+	type StreamingRole,
+	VOXNEXUS_OFFLINE_BUNDLE,
+	VOXNEXUS_STREAMING_BUNDLE,
+	type VoxNexusRole,
 	expandWithDependencies,
 	totalBytes,
 } from "@/model/manifest";
 import {
 	getModelDir,
+	getStagingModelDir,
 	getStorageQuota,
+	promoteStagedModel,
 	removeModelTree,
+	removeStagingTree,
 	requestPersist,
 	scanModelFileBytes,
 } from "@/model/opfs";
@@ -42,15 +52,22 @@ export interface PendingDownload {
 	totalBytes: number;
 }
 
-/** 全部安装记录按 bundle key 索引。 */
-export async function listInstalled(): Promise<Record<BundleKey, InstalledModelRecord | null>> {
-	const result: Record<BundleKey, InstalledModelRecord | null> = {
+/** 全部 key 置空的安装记录表（字面量便于类型检查器强制穷尽 BundleKey）。 */
+export function emptyInstalledRecords(): Record<BundleKey, InstalledModelRecord | null> {
+	return {
 		streaming: null,
 		vad: null,
 		sensevoice: null,
+		"voxnexus-streaming": null,
+		"voxnexus-offline": null,
 	};
+}
+
+/** 全部安装记录按 bundle key 索引。 */
+export async function listInstalled(): Promise<Record<BundleKey, InstalledModelRecord | null>> {
+	const result = emptyInstalledRecords();
 	for (const record of await listInstalledModels()) {
-		result[record.bundle] = record;
+		if (Object.hasOwn(result, record.bundle)) result[record.bundle] = record;
 	}
 	return result;
 }
@@ -63,7 +80,7 @@ async function getInstalled(bundle: ModelBundle): Promise<InstalledModelRecord |
 export async function getPendingDownload(bundle: ModelBundle): Promise<PendingDownload | null> {
 	let dir: FileSystemDirectoryHandle;
 	try {
-		dir = await getModelDir(bundle, false);
+		dir = await getStagingModelDir(bundle, false);
 	} catch {
 		return null;
 	}
@@ -91,7 +108,8 @@ function modelScopeRecord(bundle: ModelBundle): InstalledModelRecord {
 
 /**
  * 从 ModelScope 下载并校验 bundle（含前置依赖，已安装依赖跳过）。
- * force=true 时对请求的 bundle 先清理旧记录与 OPFS 目录再重下；取消时保留 parts。
+ * 下载写入 staging，校验通过后才落位到正式目录并覆盖安装记录；失败/取消保留旧模型与 staging parts。
+ * force=true 时重新安装请求的 bundle；gated bundle 的读取令牌由下载器统一从 token store 读取。
  */
 export async function installFromModelScope(
 	bundle: ModelBundle,
@@ -108,13 +126,13 @@ export async function installFromModelScope(
 			if (existing) {
 				const isRequested = target.key === bundle.key;
 				if (!force || !isRequested) continue;
-				if (existing.source === "modelscope") await removeModelTree(target);
-				await deleteInstalledModel(target.key);
 			}
 			await downloadModel(target, callbacks, signal);
+			await promoteStagedModel(target);
 			const record = modelScopeRecord(target);
 			await putInstalledModel(record);
 			installed.push(record);
+			await removeStagingTree(target).catch(() => undefined);
 		}
 		await requestPersist().catch(() => false);
 		return installed;
@@ -147,6 +165,7 @@ export async function importLocalDirectory(bundle: ModelBundle): Promise<Install
 		const existing = await getInstalled(bundle);
 		if (existing?.source === "modelscope") await removeModelTree(bundle);
 		await putInstalledModel(record);
+		await removeStagingTree(bundle).catch(() => undefined);
 		void requestPersist().catch(() => false);
 		return record;
 	} catch (error) {
@@ -166,13 +185,14 @@ export async function replaceLocalDirectory(bundle: ModelBundle): Promise<Instal
 	}
 }
 
-/** 删除安装记录，同时清理 ModelScope 来源在 OPFS 中的模型目录与残余 parts。 */
+/** 删除安装记录，同时清理 ModelScope 来源在 OPFS 中的模型目录、staging 与残余 parts。 */
 export async function removeModel(
 	bundle: ModelBundle,
 	record: InstalledModelRecord,
 ): Promise<void> {
 	try {
 		if (record.source === "modelscope") await removeModelTree(bundle);
+		await removeStagingTree(bundle);
 		await deleteInstalledModel(bundle.key);
 	} catch (error) {
 		throw normalizeModelError(error, "remove");
@@ -213,6 +233,62 @@ export async function loadBundleFiles<R extends FileRole>(
 	} catch (error) {
 		throw normalizeModelError(error, "load");
 	}
+}
+
+/** 已安装流式模型的引擎输入：按 bundle key 收紧到具体 arch 与角色集。 */
+export type LoadedStreamingModel =
+	| {
+			arch: "paraformer";
+			files: BundleContents<StreamingRole>;
+	  }
+	| {
+			arch: "voxnexus-streaming";
+			files: BundleContents<VoxNexusRole>;
+	  };
+
+/** 已安装复核模型的引擎输入：按 bundle key 收紧到具体 arch 与角色集。 */
+export type LoadedRefineModel =
+	| {
+			arch: "sensevoice";
+			files: BundleContents<SenseVoiceRole>;
+	  }
+	| {
+			arch: "voxnexus-offline";
+			files: BundleContents<VoxNexusRole>;
+	  };
+
+export async function loadStreamingModel(
+	record: InstalledModelRecord,
+): Promise<LoadedStreamingModel> {
+	if (record.bundle === "voxnexus-streaming") {
+		return {
+			arch: "voxnexus-streaming",
+			files: await loadBundleFiles(record, VOXNEXUS_STREAMING_BUNDLE),
+		};
+	}
+	if (record.bundle === "streaming") {
+		return {
+			arch: "paraformer",
+			files: await loadBundleFiles(record, STREAMING_BUNDLE),
+		};
+	}
+	throw modelError("unknown", `不是流式模型记录：${record.bundle}`);
+}
+
+export async function loadRefineModel(record: InstalledModelRecord): Promise<LoadedRefineModel> {
+	if (record.bundle === "sensevoice") {
+		return {
+			arch: "sensevoice",
+			files: await loadBundleFiles(record, SENSEVOICE_BUNDLE),
+		};
+	}
+	if (record.bundle === "voxnexus-offline") {
+		return {
+			arch: "voxnexus-offline",
+			files: await loadBundleFiles(record, VOXNEXUS_OFFLINE_BUNDLE),
+		};
+	}
+	throw modelError("unknown", `不是复核模型记录：${record.bundle}`);
 }
 
 export async function getQuota(): Promise<StorageQuota> {

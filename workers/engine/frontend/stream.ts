@@ -21,6 +21,9 @@ export interface EncoderInput {
 	frames: number;
 	/** CIF 补尾标记（对应上游 cache["last_chunk"]）。 */
 	lastChunk: boolean;
+	/** 该输入有效中心帧覆盖的音频区间（ms，相对会话开始）。 */
+	coveredStartMs: number;
+	coveredEndMs: number;
 }
 
 export class FeatureStream {
@@ -31,6 +34,8 @@ export class FeatureStream {
 	private readonly left: number;
 	private readonly center: number;
 	private readonly right: number;
+	/** LFR 帧步长（ms）：lfr_n × frame_shift。 */
+	private readonly frameMs: number;
 	/** 重叠帧缓存；null = 尚未由首个非空 feats 建立。 */
 	private featsCache: Float32Array | null = null;
 	private startIdx = 0;
@@ -44,6 +49,7 @@ export class FeatureStream {
 		this.left = CHUNK_SIZE[0];
 		this.center = CHUNK_SIZE[1];
 		this.right = CHUNK_SIZE[2];
+		this.frameMs = config.lfrN * config.frameShiftMs;
 	}
 
 	get isFinalized(): boolean {
@@ -57,17 +63,29 @@ export class FeatureStream {
 	push(samples: Float32Array, isFinal: boolean): EncoderInput[] {
 		if (this.finalized) return [];
 
+		const beforeFrames = this.startIdx;
+		const cacheFrames =
+			this.featsCache === null ? this.left + this.right : this.featsCache.length / this.dim;
+		const overlapStartFrame = beforeFrames - cacheFrames;
+		const coveredStartMs = Math.max(0, (overlapStartFrame + this.left) * this.frameMs);
+		const coveredEndMs = Math.max(
+			coveredStartMs,
+			(overlapStartFrame + this.left + this.center) * this.frameMs,
+		);
+
+		const input = (feats: Float32Array, lastChunk: boolean, startMs: number): EncoderInput => ({
+			feats,
+			frames: feats.length / this.dim,
+			lastChunk,
+			coveredStartMs: startMs,
+			coveredEndMs,
+		});
+
 		// 短尾快捷路径：不提取特征，复用重叠缓存让 CIF 补尾。
 		if (isFinal && samples.length < SHORT_FINAL_SAMPLES && this.featsCache !== null) {
 			this.frontend.reset();
 			this.finalized = true;
-			return [
-				{
-					feats: this.featsCache,
-					frames: this.featsCache.length / this.dim,
-					lastChunk: true,
-				},
-			];
+			return [input(this.featsCache, true, coveredStartMs)];
 		}
 
 		const { feats, frames } = this.frontend.extract(samples, isFinal);
@@ -87,14 +105,14 @@ export class FeatureStream {
 		if (!isFinal) {
 			const overlap = concatFrames(this.featsCache, feats);
 			this.featsCache = tailFrames(overlap, this.dim, this.left + this.right);
-			return [{ feats: overlap, frames: overlap.length / this.dim, lastChunk: false }];
+			return [input(overlap, false, coveredStartMs)];
 		}
 
 		if (frames + this.right <= this.center) {
 			// 单输入：先置 lastChunk=true，overlap 不零 pad，直接送 cache+T 帧。
 			const overlap = concatFrames(this.featsCache, feats);
 			this.featsCache = tailFrames(overlap, this.dim, this.left);
-			return [{ feats: overlap, frames: overlap.length / this.dim, lastChunk: true }];
+			return [input(overlap, true, coveredStartMs)];
 		}
 
 		// 拆两次：① 前 center 帧（is_final 生效，cache 只留 left 帧）；② 后 frames-right 帧（不 pad）。
@@ -107,9 +125,6 @@ export class FeatureStream {
 		const part2 = feats.slice((this.center - this.right) * this.dim);
 		const overlap2 = concatFrames(this.featsCache, part2);
 		this.featsCache = tailFrames(overlap2, this.dim, this.left);
-		return [
-			{ feats: overlap1, frames: sum, lastChunk: false },
-			{ feats: overlap2, frames: overlap2.length / this.dim, lastChunk: true },
-		];
+		return [input(overlap1, false, coveredStartMs), input(overlap2, true, coveredEndMs)];
 	}
 }

@@ -19,7 +19,7 @@ export interface OrtWorkerHostSpec<TParsed, TSession, TInit extends OrtInitBase,
 	createSession(session: number, parsed: TParsed, host: OrtSessions): TSession;
 	stopSession(session: TSession): void | Promise<void>;
 	disposeSession(session: TSession): void;
-	readyEvent(host: OrtSessions): TEvent;
+	readyEvent(host: OrtSessions, parsed: TParsed): TEvent;
 	startedEvent(session: number): TEvent;
 	stoppedEvent(session: number): TEvent;
 	disposedEvent(): TEvent;
@@ -95,7 +95,7 @@ export class OrtWorkerHost<TParsed, TSession, TInit extends OrtInitBase, TEvent>
 			return;
 		}
 		this.model = parsed;
-		spec.emit(spec.readyEvent(this.host));
+		spec.emit(spec.readyEvent(this.host, parsed));
 	}
 
 	start(session: number): void {

@@ -6,7 +6,7 @@ import type { CaptionLine } from "@/caption/types";
 import type { EngineMode } from "@/engine/dual-track";
 import type { EngineLoadState } from "@/engine/types";
 import { useCaptionTracker } from "@/hooks/use-caption-tracker";
-import { useEngineSession } from "@/hooks/use-engine-session";
+import { useEngineSession, type ActiveModels } from "@/hooks/use-engine-session";
 import { saveCaptionDraft } from "@/storage/caption-store";
 import { DEFAULT_SETTINGS } from "@/storage/settings";
 
@@ -21,6 +21,8 @@ export interface UseEngineInferenceResult {
 	mode: EngineMode;
 	error: { message: string; detail?: string } | null;
 	notice: string | null;
+	models: ActiveModels;
+	sessionActive: boolean;
 	lines: CaptionLine[];
 	streaming: StreamingSnapshot;
 	load: () => void;
@@ -55,7 +57,7 @@ export function useEngineInference(
 
 	const session = useEngineSession({
 		onResult: (frame) => {
-			trackResult(frame, audioMsRef.current());
+			trackResult(frame);
 		},
 		onSegment: (frame) => {
 			trackSegment(frame);
@@ -66,8 +68,8 @@ export function useEngineInference(
 		onStopped: () => {
 			trackStopped(audioMsRef.current());
 		},
-		onGraceExpired: () => {
-			trackExpireGrace(audioMsRef.current());
+		onGraceExpired: (hadRefine) => {
+			trackExpireGrace(audioMsRef.current(), hadRefine);
 		},
 	});
 	const {
@@ -76,6 +78,8 @@ export function useEngineInference(
 		stop: sessionStop,
 		clearMessages,
 		mode,
+		models,
+		sessionActive,
 		getAudioMs,
 	} = session;
 
@@ -116,6 +120,8 @@ export function useEngineInference(
 		mode: session.mode,
 		error: session.error,
 		notice: session.notice,
+		models,
+		sessionActive,
 		lines,
 		streaming,
 		load: session.load,

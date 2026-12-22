@@ -75,7 +75,7 @@ export function CaptionView({ lines, streaming }: CaptionViewProps) {
 					<div className="space-y-1">
 						<p className="text-sm font-medium">准备就绪，等待开始</p>
 						<p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-							选择麦克风后点击「开始字幕」。说话时这里会实时滚动显示字幕，
+							选择声音来源后点击「开始字幕」。说话或播放时这里会实时滚动显示字幕，
 							句末停顿后自动补全标点与数字。
 						</p>
 					</div>

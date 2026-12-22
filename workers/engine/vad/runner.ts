@@ -33,6 +33,11 @@ export class VadRunner {
 		this.inCache = this.zeroCache();
 	}
 
+	/** 当前未闭合语音段的起点（ms）；没有进行中的段时返回 null。 */
+	openSegmentStartMs(): number | null {
+		return this.model.openSegmentStartMs();
+	}
+
 	/**
 	 * 处理一块 [-1,1] float32 PCM。只在段两端都确认后返回完整段；
 	 * isFinal 时连同未闭合尾段一并返回。

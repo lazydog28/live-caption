@@ -22,11 +22,11 @@ export interface CaptionTrackerResult {
 	lines: CaptionLine[];
 	streaming: StreamingSnapshot;
 	setEngineMode: (mode: EngineMode) => void;
-	onResult: (frame: EngineResultFrame, audioMs: number) => void;
+	onResult: (frame: EngineResultFrame) => void;
 	onSegment: (frame: EngineSegmentFrame) => void;
 	onFinalized: (frame: RefineFinalizedFrame) => void;
 	onStopped: (audioMs: number) => void;
-	expireGrace: (audioMs: number) => void;
+	expireGrace: (audioMs: number, markUnverified: boolean) => void;
 	reset: () => void;
 	restore: (lines: readonly CaptionLine[]) => void;
 }
@@ -111,9 +111,13 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 	}, []);
 
 	const onResult = useCallback(
-		(frame: EngineResultFrame, audioMs: number) => {
-			if (frame.text === "") return;
-			modelRef.current.ingest(frame.text, audioMs);
+		(frame: EngineResultFrame) => {
+			const model = modelRef.current;
+			if (frame.textMode === "replace") {
+				model.ingestReplace(frame.text, frame.coveredStartMs, frame.coveredEndMs);
+			} else {
+				model.ingest(frame.text, frame.coveredStartMs, frame.coveredEndMs);
+			}
 			publish();
 		},
 		[publish],
@@ -125,7 +129,7 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 				startMs: frame.startMs,
 				endMs: frame.endMs,
 			});
-			modelRef.current.commitForSegment(frame.segmentId, frame.startMs, frame.endMs);
+			modelRef.current.commitForSegment(frame.segmentId, frame.startMs, frame.endMs, frame.text);
 			publish();
 		},
 		[publish],
@@ -151,10 +155,12 @@ export function useCaptionTracker(options: CaptionTrackerOptions): CaptionTracke
 	);
 
 	const expireGrace = useCallback(
-		(audioMs: number) => {
+		(audioMs: number, markUnverified: boolean) => {
 			const current = modelRef.current;
-			for (const [segmentId, range] of pendingSegmentsRef.current) {
-				current.markUnverified(segmentId, range.startMs, range.endMs);
+			if (markUnverified) {
+				for (const [segmentId, range] of pendingSegmentsRef.current) {
+					current.markUnverified(segmentId, range.startMs, range.endMs);
+				}
 			}
 			pendingSegmentsRef.current.clear();
 			current.flushStreaming(audioMs);

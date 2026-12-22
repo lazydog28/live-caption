@@ -1,6 +1,7 @@
 import type { Config, DriveStep, Driver } from "driver.js";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
+import { useLocalStorageStore } from "@/hooks/use-local-storage-store";
 import { guidedTourStore, markGuidedTourSeen, type GuidedTourPhase } from "@/storage/guided-tour";
 
 const POPOVER_CLASS = "lc-tour-popover";
@@ -12,11 +13,7 @@ export interface UseGuidedTourStateResult {
 }
 
 export function useGuidedTourState(): UseGuidedTourStateResult {
-	const state = useSyncExternalStore(
-		guidedTourStore.subscribe,
-		guidedTourStore.getSnapshot,
-		guidedTourStore.getServerSnapshot,
-	);
+	const state = useLocalStorageStore(guidedTourStore);
 
 	return {
 		installSeen: state.installSeen,

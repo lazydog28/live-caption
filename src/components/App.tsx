@@ -7,6 +7,7 @@ import { CaptionPage } from "@/app/caption/caption-page";
 import { ModelManagerPage } from "@/app/model-manager/model-manager-page";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
 import { OfflineStatusProvider } from "@/offline/offline-status";
 
 type Page = "caption" | "models" | "bench";
@@ -90,6 +91,7 @@ export function App() {
 					)}
 				</div>
 			</div>
+			<Toaster richColors closeButton />
 		</OfflineStatusProvider>
 	);
 }

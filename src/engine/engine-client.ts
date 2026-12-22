@@ -1,4 +1,5 @@
 // engine Worker 主线程客户端：协议适配 + 共享 worker-client 骨架。
+// 按模型 arch 选择 Worker 入口：Paraformer → engine-worker；VoxNexus → voxnexus-worker。
 import { engineError, validateInitInput } from "@/engine/errors";
 import { isEngineEvent } from "@/engine/guards";
 import type { EngineCallbacks, EngineClientHandle, EngineInitInput } from "@/engine/types";
@@ -25,14 +26,34 @@ function connectPort(
 		postInit() {
 			// 主线程计算 ort 资产基址（public/ort/），Worker 不读取 import.meta.env。
 			const ortBase = new URL("ort/", document.baseURI).href;
-			const buffers: ArrayBuffer[] = [exactBuffer(input.encoder), exactBuffer(input.decoder)];
+			if (input.arch === "paraformer") {
+				const buffers: ArrayBuffer[] = [exactBuffer(input.encoder), exactBuffer(input.decoder)];
+				if (input.vad) buffers.push(exactBuffer(input.vad.model));
+				const command: EngineInitFrame = {
+					t: "init",
+					arch: "paraformer",
+					buffers,
+					tokens: input.tokens,
+					amMvn: input.amMvn,
+					configYaml: input.configYaml,
+					vad: input.vad ? { configYaml: input.vad.configYaml, amMvn: input.vad.amMvn } : null,
+					ortBase,
+					numThreads: input.numThreads,
+				};
+				port.postMessage(command, buffers);
+				return buffers;
+			}
+			const buffers: ArrayBuffer[] = [
+				exactBuffer(input.encoder),
+				exactBuffer(input.decoder),
+				exactBuffer(input.joiner),
+			];
 			if (input.vad) buffers.push(exactBuffer(input.vad.model));
 			const command: EngineInitFrame = {
 				t: "init",
+				arch: "voxnexus-streaming",
 				buffers,
 				tokens: input.tokens,
-				amMvn: input.amMvn,
-				configYaml: input.configYaml,
 				vad: input.vad ? { configYaml: input.vad.configYaml, amMvn: input.vad.amMvn } : null,
 				ortBase,
 				numThreads: input.numThreads,
@@ -68,9 +89,13 @@ export function startEngine(
 ): EngineClientHandle {
 	const client = createWorkerClient<EngineEvent>({
 		spawn: () =>
-			new Worker(new URL("../../workers/engine/engine-worker.ts", import.meta.url), {
-				type: "module",
-			}),
+			input.arch === "voxnexus-streaming"
+				? new Worker(new URL("../../workers/engine/voxnexus-worker.ts", import.meta.url), {
+						type: "module",
+					})
+				: new Worker(new URL("../../workers/engine/engine-worker.ts", import.meta.url), {
+						type: "module",
+					}),
 		isEvent: isEngineEvent,
 		workerLabel: "engine",
 		backpressure: true,

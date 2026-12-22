@@ -12,9 +12,9 @@
 
 2. **采音与字幕流**
    - AudioWorklet 采音（100ms 分块）→ 主线程路由 → 流式 Worker；
-   - 接入 FSMN-VAD 切段与 SenseVoiceSmall 复核 Worker（双轨）；
+   - 接入 FSMN-VAD 切段与非流式复核 Worker（SenseVoice / VoxNexus offline，双轨）；
    - 三态字幕行模型、切句、覆盖不变式、时间戳、停止时序；
-   - 降级模式可用：仅基础包硬切、基础包 + VAD 无复核。
+   - 降级模式可用：仅流式硬切、流式 + VAD 无复核。
 
 3. **模型管理**
    - ModelScope 分片下载与续传、SHA-256 校验、OPFS 主存、IndexedDB 记录；
@@ -28,7 +28,6 @@
 
 ## 后续增量
 
-- 标签页 / 系统音频采集（`getDisplayMedia`，需同时勾选共享音频）。
 - 悬浮小窗（Document PiP → popup → 页内小窗回退）。
 
 ## 明确不做

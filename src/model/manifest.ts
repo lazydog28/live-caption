@@ -1,7 +1,9 @@
-// 模型清单：ModelScope 三个可独立安装的 bundle。文件大小与 sha256 为仓库事实数据。
+// 多模型注册表：按角色（流式 / 非流式复核 / VAD）注册 bundle。
+// 文件大小与 sha256 为模型仓库事实数据；repo/revision/dir 推导 ModelScope 下载地址与 OPFS 路径。
 export const MODEL_RESOLVE_BASE = "https://www.modelscope.cn/models";
 
 export interface ModelFileSpec {
+	/** 扁平文件名（本地导入/导出与安装记录使用），也是 OPFS 中的文件名。 */
 	name: string;
 	bytes: number;
 	sha256: string;
@@ -13,6 +15,7 @@ export interface ModelFileSpec {
 export const ROLE_KIND = {
 	encoder: "bytes",
 	decoder: "bytes",
+	joiner: "bytes",
 	model: "bytes",
 	tokens: "text",
 	amMvn: "text",
@@ -23,27 +26,62 @@ export type FileRole = keyof typeof ROLE_KIND;
 export type RoleKind = (typeof ROLE_KIND)[FileRole];
 
 export type StreamingRole = "encoder" | "decoder" | "tokens" | "amMvn" | "configYaml";
+export type VoxNexusRole = "encoder" | "decoder" | "joiner" | "tokens";
 export type VadRole = "model" | "configYaml" | "amMvn";
 export type SenseVoiceRole = "model" | "tokens" | "amMvn" | "configYaml";
+
+export type BundleKey =
+	| "streaming"
+	| "vad"
+	| "sensevoice"
+	| "voxnexus-streaming"
+	| "voxnexus-offline";
+
+export type BundleRole = "streaming" | "refine" | "vad";
+export type BundleFamily = "voxnexus" | "funasr" | "shared";
+
+export type ModelArch =
+	| "paraformer"
+	| "fsmn-vad"
+	| "sensevoice"
+	| "voxnexus-streaming"
+	| "voxnexus-offline";
+
+export interface BundleLicense {
+	name: string;
+	url: string;
+	note: string;
+}
 
 /**
  * `R` 缺省 `never` 表示宽松视角（存储/下载只关心 files/repo）；
  * 传入精确角色集后 engineFiles 收紧为角色到文件名的映射。
  */
 export interface ModelBundle<R extends FileRole = never> {
-	key: "streaming" | "vad" | "sensevoice";
+	key: BundleKey;
 	name: string;
+	family: BundleFamily;
+	role: BundleRole;
+	arch: ModelArch;
 	repo: string;
 	revision: string;
-	files: readonly ModelFileSpec[];
+	/** 仓库内子目录（同时作为 OPFS 子目录）；FunASR bundle 无此字段。 */
+	dir?: string;
+	/** gated 仓库：下载需 ModelScope 读取权限 token。 */
+	gated?: boolean;
 	/** 前置依赖：安装本 bundle 时自动带上依赖包。 */
-	dependsOn?: "vad";
+	dependsOn?: BundleKey;
+	license?: BundleLicense;
+	files: readonly ModelFileSpec[];
 	engineFiles: Readonly<Record<R, string>>;
 }
 
 export const STREAMING_BUNDLE: ModelBundle<StreamingRole> = {
 	key: "streaming",
-	name: "实时基础包",
+	name: "FunASR 流式基础包",
+	family: "funasr",
+	role: "streaming",
+	arch: "paraformer",
 	repo: "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online-onnx",
 	revision: "master",
 	files: [
@@ -114,6 +152,9 @@ export const STREAMING_BUNDLE: ModelBundle<StreamingRole> = {
 export const VAD_BUNDLE: ModelBundle<VadRole> = {
 	key: "vad",
 	name: "VAD 切句包",
+	family: "shared",
+	role: "vad",
+	arch: "fsmn-vad",
 	repo: "iic/speech_fsmn_vad_zh-cn-16k-common-onnx",
 	revision: "master",
 	files: [
@@ -145,7 +186,10 @@ export const VAD_BUNDLE: ModelBundle<VadRole> = {
 
 export const SENSEVOICE_BUNDLE: ModelBundle<SenseVoiceRole> = {
 	key: "sensevoice",
-	name: "非流式复核包",
+	name: "SenseVoice 非流式复核包",
+	family: "funasr",
+	role: "refine",
+	arch: "sensevoice",
 	repo: "iic/SenseVoiceSmall-onnx",
 	revision: "master",
 	dependsOn: "vad",
@@ -183,15 +227,113 @@ export const SENSEVOICE_BUNDLE: ModelBundle<SenseVoiceRole> = {
 	},
 };
 
-export const BUNDLES: readonly ModelBundle[] = [STREAMING_BUNDLE, VAD_BUNDLE, SENSEVOICE_BUNDLE];
+const VOXNEXUS_REPO = "voxnexusai/VoxNexus-ASR-zh-28M-v1";
+/** 固定 commit，保证文件体积与 sha256 可复现。 */
+const VOXNEXUS_REVISION = "99550627df0e9ec343914bf922612a6c3043180e";
+const VOXNEXUS_LICENSE: BundleLicense = {
+	name: "VoxNexus ASR Community License 1.0",
+	url: "https://voxnexus.ai/community-license/register",
+	note: "非商用免费；商用需注册并署名。",
+};
+const VOXNEXUS_SHARED_FILES = {
+	decoder: {
+		name: "decoder.onnx",
+		bytes: 1_820_689,
+		sha256: "51649c6b641bba7da262cebd2dff269ed689d5d625edf3ce1f595963e82328ed",
+		required: true,
+	},
+	joiner: {
+		name: "joiner.onnx",
+		bytes: 1_549_417,
+		sha256: "aec310e8b7de8d6b4ec45983f02db729da08d5dda75343c9ed79e4efea399683",
+		required: true,
+	},
+	tokens: {
+		name: "tokens.txt",
+		bytes: 30_819,
+		sha256: "f1bb5cff96ac160fbe823b2d55875d8c4f412103a5213ea8731546a2e95724a3",
+		required: true,
+	},
+} as const satisfies Record<string, ModelFileSpec>;
 
-export const BUNDLE_BY_KEY: Readonly<Record<ModelBundle["key"], ModelBundle>> = {
+const VOXNEXUS_ENGINE_FILES = {
+	encoder: "encoder.onnx",
+	decoder: "decoder.onnx",
+	joiner: "joiner.onnx",
+	tokens: "tokens.txt",
+} as const satisfies Record<VoxNexusRole, string>;
+
+export const VOXNEXUS_STREAMING_BUNDLE: ModelBundle<VoxNexusRole> = {
+	key: "voxnexus-streaming",
+	name: "VoxNexus 流式识别包",
+	family: "voxnexus",
+	role: "streaming",
+	arch: "voxnexus-streaming",
+	repo: VOXNEXUS_REPO,
+	revision: VOXNEXUS_REVISION,
+	dir: "int8",
+	gated: true,
+	license: VOXNEXUS_LICENSE,
+	files: [
+		{
+			name: "encoder.onnx",
+			bytes: 26_217_513,
+			sha256: "f6c6ccd87bdd771299860025569e24effe15f2bec77fceb0232a7cfe46d5d069",
+			required: true,
+		},
+		VOXNEXUS_SHARED_FILES.decoder,
+		VOXNEXUS_SHARED_FILES.joiner,
+		VOXNEXUS_SHARED_FILES.tokens,
+	],
+	engineFiles: VOXNEXUS_ENGINE_FILES,
+};
+
+export const VOXNEXUS_OFFLINE_BUNDLE: ModelBundle<VoxNexusRole> = {
+	key: "voxnexus-offline",
+	name: "VoxNexus 非流式复核包",
+	family: "voxnexus",
+	role: "refine",
+	arch: "voxnexus-offline",
+	repo: VOXNEXUS_REPO,
+	revision: VOXNEXUS_REVISION,
+	dir: "offline-int8",
+	gated: true,
+	dependsOn: "vad",
+	license: VOXNEXUS_LICENSE,
+	files: [
+		{
+			name: "encoder.onnx",
+			bytes: 30_032_097,
+			sha256: "457f110aefb9407e724a49e77b3a349bcafbe2ceb0a05c9a591949275cdabf4f",
+			required: true,
+		},
+		VOXNEXUS_SHARED_FILES.decoder,
+		VOXNEXUS_SHARED_FILES.joiner,
+		VOXNEXUS_SHARED_FILES.tokens,
+	],
+	engineFiles: VOXNEXUS_ENGINE_FILES,
+};
+
+export const BUNDLE_BY_KEY: Readonly<Record<BundleKey, ModelBundle>> = {
 	streaming: STREAMING_BUNDLE,
 	vad: VAD_BUNDLE,
 	sensevoice: SENSEVOICE_BUNDLE,
+	"voxnexus-streaming": VOXNEXUS_STREAMING_BUNDLE,
+	"voxnexus-offline": VOXNEXUS_OFFLINE_BUNDLE,
 };
 
-export type BundleKey = ModelBundle["key"];
+/** 注册表顺序的唯一真源：VoxNexus 推荐置顶；BUNDLES 与 BUNDLE_KEYS 都由它派生。 */
+const BUNDLE_KEY_ORDER = [
+	"voxnexus-streaming",
+	"voxnexus-offline",
+	"streaming",
+	"sensevoice",
+	"vad",
+] as const satisfies readonly BundleKey[];
+
+export const BUNDLE_KEYS: readonly BundleKey[] = BUNDLE_KEY_ORDER;
+
+export const BUNDLES: readonly ModelBundle[] = BUNDLE_KEY_ORDER.map((key) => BUNDLE_BY_KEY[key]);
 
 export function requiredFiles(bundle: ModelBundle): readonly string[] {
 	return bundle.files.filter((file) => file.required).map((file) => file.name);
@@ -201,13 +343,20 @@ export function totalBytes(bundle: ModelBundle): number {
 	return bundle.files.reduce((sum, file) => sum + file.bytes, 0);
 }
 
-/** ModelScope resolve 端点。 */
+/** ModelScope resolve 端点；bundle.dir 为仓库内子目录（可选）。 */
 export function resolveUrl(bundle: ModelBundle, file: ModelFileSpec): string {
-	return `${MODEL_RESOLVE_BASE}/${bundle.repo}/resolve/${bundle.revision}/${file.name}`;
+	const dir = bundle.dir ? `${bundle.dir}/` : "";
+	return `${MODEL_RESOLVE_BASE}/${bundle.repo}/resolve/${bundle.revision}/${dir}${file.name}`;
 }
 
 /** 按依赖序展开安装列表（依赖在前）。 */
-export function expandWithDependencies(bundle: ModelBundle): readonly ModelBundle[] {
+export function expandWithDependencies(
+	bundle: ModelBundle,
+	seen: Set<BundleKey> = new Set(),
+): readonly ModelBundle[] {
+	if (seen.has(bundle.key)) return [];
+	seen.add(bundle.key);
 	if (!bundle.dependsOn) return [bundle];
-	return [BUNDLE_BY_KEY[bundle.dependsOn], bundle];
+	const dependency = BUNDLE_BY_KEY[bundle.dependsOn];
+	return [...expandWithDependencies(dependency, seen), bundle];
 }

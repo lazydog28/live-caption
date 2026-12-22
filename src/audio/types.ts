@@ -19,8 +19,8 @@ export function isCaptureBusy(state: CaptureState): boolean {
 
 export type PcmChunk = PcmPayload;
 
-/** 浏览器实际生效的回声消除模式：系统级 / 浏览器级（降级）/ 未启用 / 无法判定。 */
-export type EchoCancellationApplied = "system" | "browser" | "off" | "unknown";
+/** 浏览器回读的回声消除模式：系统 loopback 参考 / 仅浏览器自身播放 / 未启用 / 无法判定。 */
+export type EchoCancellationApplied = "loopback" | "browser" | "off" | "unknown";
 
 export type CaptureErrorCode =
 	| "unsupported"
@@ -28,6 +28,11 @@ export type CaptureErrorCode =
 	| "not-allowed"
 	| "not-found"
 	| "not-readable"
+	| "display-unsupported"
+	| "no-audio-track"
+	| "display-failed"
+	| "no-reference-audio"
+	| "aec-failed"
 	| "sample-rate"
 	| "worklet"
 	| "processor"
@@ -40,21 +45,31 @@ export interface CaptureError {
 	detail?: string;
 }
 
-export interface MicCaptureOptions {
-	deviceId?: string;
+/** 声音来源：麦克风（getUserMedia）或标签页/屏幕音频（getDisplayMedia）。 */
+export type CaptureSourceKind = "mic" | "display";
+export type CaptureSource =
+	| { kind: "mic"; deviceId?: string; softwareAec?: boolean }
+	| { kind: "display" };
+
+/** 软件 AEC3 运行统计（worklet 约每秒上报一次）。 */
+export interface AecStats {
+	delayMs: number | null;
+	erleDb: number | null;
 }
 
-export interface MicCaptureCallbacks {
+export interface CaptureCallbacks {
 	onState?: (state: CaptureState) => void;
 	onChunk?: (chunk: PcmChunk) => void;
 	onError?: (error: CaptureError) => void;
-	/** getUserMedia 成功后回读实际生效的 AEC 模式。 */
+	/** 麦克风 getUserMedia 成功后回读回消模式；数字音源不触发。 */
 	onEchoCancellation?: (mode: EchoCancellationApplied) => void;
-	/** 非致命提示：设备断开、协议异常、背压等。 */
+	/** 软件 AEC3 统计更新；普通麦克风与数字音源不触发。 */
+	onAecStats?: (stats: AecStats) => void;
+	/** 非致命提示：设备断开、共享停止、协议异常、背压等。 */
 	onNotice?: (message: string) => void;
 }
 
-export interface MicCaptureHandle {
+export interface CaptureHandle {
 	readonly state: CaptureState;
 	/** running 时可用于读取音量；资源释放后为 null。 */
 	readonly analyser: AnalyserNode | null;

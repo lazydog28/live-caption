@@ -1,4 +1,5 @@
 // 精修 Worker 主线程客户端：无背压协议适配 + 共享 worker-client 骨架。
+// init 按 arch 判别：sensevoice / voxnexus-offline。
 import { engineError, validateInitInput } from "@/engine/errors";
 import { isRefineEvent } from "@/engine/guards";
 import type { RefineCallbacks, RefineClientHandle, RefineInitInput } from "@/engine/types";
@@ -24,18 +25,36 @@ function connectPort(
 	const connection: SessionCommandPort<RefineEvent> = {
 		postInit() {
 			const ortBase = new URL("ort/", document.baseURI).href;
-			const modelBuffer = exactBuffer(input.model);
+			if (input.arch === "sensevoice") {
+				const modelBuffer = exactBuffer(input.model);
+				const command: RefineInitFrame = {
+					t: "init",
+					arch: "sensevoice",
+					buffers: [modelBuffer],
+					tokens: input.tokens,
+					amMvn: input.amMvn,
+					configYaml: input.configYaml,
+					ortBase,
+					numThreads: input.numThreads,
+				};
+				port.postMessage(command, [modelBuffer]);
+				return [modelBuffer];
+			}
+			const buffers: ArrayBuffer[] = [
+				exactBuffer(input.encoder),
+				exactBuffer(input.decoder),
+				exactBuffer(input.joiner),
+			];
 			const command: RefineInitFrame = {
 				t: "init",
-				buffers: [modelBuffer],
+				arch: "voxnexus-offline",
+				buffers,
 				tokens: input.tokens,
-				amMvn: input.amMvn,
-				configYaml: input.configYaml,
 				ortBase,
 				numThreads: input.numThreads,
 			};
-			port.postMessage(command, [modelBuffer]);
-			return [modelBuffer];
+			port.postMessage(command, buffers);
+			return buffers;
 		},
 		postStart(session) {
 			port.postMessage({ t: "start", session });
@@ -86,7 +105,7 @@ export function startRefine(
 				case "ready":
 					api.markReady();
 					callbacks.onReady({
-						sensevoice: data.sensevoice,
+						arch: data.arch,
 						numThreads: data.numThreads,
 						crossOriginIsolated: data.crossOriginIsolated,
 					});

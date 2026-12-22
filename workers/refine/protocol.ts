@@ -1,11 +1,15 @@
-// 主线程 ↔ 精修 Worker（SenseVoice）协议：单一真源（纯类型）。
-import type { EngineErrorCode, SessionSignatures } from "../engine/protocol.ts";
+// 主线程 ↔ 精修 Worker 协议：单一真源（纯类型）。
+// init 按 arch 判别：sensevoice（CTC 复核）或 voxnexus-offline（transducer 整段复核）。
+import type { EngineErrorCode } from "../engine/protocol.ts";
 import type { PcmPayload, TypedPort } from "../protocol.ts";
 
 export type { PcmPayload };
 
-export interface RefineInitFrame {
+export type RefineArch = "sensevoice" | "voxnexus-offline";
+
+export interface SenseVoiceRefineInitFrame {
 	t: "init";
+	arch: "sensevoice";
 	/** `[sensevoice(model_quant.onnx)]`。 */
 	buffers: ArrayBuffer[];
 	/** tokens.json 原文（扁平 id→piece 词表）。 */
@@ -17,6 +21,19 @@ export interface RefineInitFrame {
 	ortBase: string;
 	numThreads?: number;
 }
+
+export interface VoxNexusOfflineRefineInitFrame {
+	t: "init";
+	arch: "voxnexus-offline";
+	/** `[encoder, decoder, joiner]`。 */
+	buffers: ArrayBuffer[];
+	/** tokens.txt 原文（`token id` 行格式）。 */
+	tokens: string;
+	ortBase: string;
+	numThreads?: number;
+}
+
+export type RefineInitFrame = SenseVoiceRefineInitFrame | VoxNexusOfflineRefineInitFrame;
 
 export type RefineCommand =
 	| RefineInitFrame
@@ -38,7 +55,7 @@ export interface RefineFinalizedFrame {
 export type RefineEvent =
 	| {
 			t: "ready";
-			sensevoice: SessionSignatures;
+			arch: RefineArch;
 			numThreads: number;
 			crossOriginIsolated: boolean;
 	  }

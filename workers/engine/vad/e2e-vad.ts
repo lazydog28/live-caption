@@ -160,6 +160,12 @@ export class E2EVadModel {
 		this.windowsDetector.reset();
 	}
 
+	/** 当前未闭合语音段的起点（ms）；没有进行中的段时返回 null。 */
+	openSegmentStartMs(): number | null {
+		if (this.vadStateMachine !== "in-speech" || this.confirmedStartFrame < 0) return null;
+		return this.confirmedStartFrame * this.opts.frameInMs;
+	}
+
 	/** 会话级重置（is_final / 新会话）：清空全部内部状态。 */
 	allResetDetection(): void {
 		this.dataBufStartFrame = 0;

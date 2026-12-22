@@ -55,8 +55,7 @@ export const guidedTourStore = createLocalStorageStore<GuidedTourState>({
 /** 只写入发生变化的阶段标记，避免无意义事件。 */
 export function markGuidedTourSeen(phase: GuidedTourPhase): void {
 	const current = guidedTourStore.getSnapshot();
-	const next: GuidedTourState =
-		phase === "install" ? { ...current, installSeen: true } : { ...current, mainSeen: true };
-	if (next.installSeen === current.installSeen && next.mainSeen === current.mainSeen) return;
-	guidedTourStore.write(next);
+	const field = phase === "install" ? "installSeen" : "mainSeen";
+	if (current[field]) return;
+	guidedTourStore.update({ [field]: true });
 }

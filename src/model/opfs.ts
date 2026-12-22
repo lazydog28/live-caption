@@ -7,6 +7,7 @@ import type { StorageQuota } from "@/model/types";
 
 const MODELS_ROOT = "models";
 const SOURCE_DIR = "modelscope";
+const STAGING_ROOT = ".staging";
 
 export function isOpfsSupported(): boolean {
 	return typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function";
@@ -25,7 +26,7 @@ async function getModelsRoot(create: boolean): Promise<FileSystemDirectoryHandle
 	return root.getDirectoryHandle(MODELS_ROOT, { create });
 }
 
-/** 取 bundle 对应的 OPFS 目录；create=false 时目录不存在会抛 NotFoundError。 */
+/** 取 bundle 对应的 OPFS 目录；有 `bundle.dir` 时落在仓库子目录下。create=false 时目录不存在会抛 NotFoundError。 */
 export async function getModelDir(
 	bundle: ModelBundle,
 	create: boolean,
@@ -36,7 +37,20 @@ export async function getModelDir(
 	const source = await models.getDirectoryHandle(SOURCE_DIR, { create });
 	const ownerDir = await source.getDirectoryHandle(owner, { create });
 	const repoDir = await ownerDir.getDirectoryHandle(name, { create });
-	return repoDir.getDirectoryHandle(bundle.revision, { create });
+	const revisionDir = await repoDir.getDirectoryHandle(bundle.revision, { create });
+	if (!bundle.dir) return revisionDir;
+	return revisionDir.getDirectoryHandle(bundle.dir, { create });
+}
+
+/** 取 bundle 的 staging 目录（正式目录之外，校验通过前的下载目标）。 */
+export async function getStagingModelDir(
+	bundle: ModelBundle,
+	create: boolean,
+): Promise<FileSystemDirectoryHandle> {
+	if (!isOpfsSupported()) throw modelError("unsupported");
+	const models = await getModelsRoot(create);
+	const staging = await models.getDirectoryHandle(STAGING_ROOT, { create });
+	return staging.getDirectoryHandle(bundle.key, { create });
 }
 
 export function partName(file: string, index: number): string {
@@ -75,7 +89,7 @@ export async function scanModelFileBytes(
 	return { finalBytes, partBytes };
 }
 
-/** 删除整个 bundle 的 OPFS 目录（含 parts）；目录不存在时静默成功。 */
+/** 删除整个 bundle 的正式 OPFS 目录（含 parts）；有 `dir` 时只删子目录，避免误删同仓库其他 bundle。 */
 export async function removeModelTree(bundle: ModelBundle): Promise<void> {
 	try {
 		const [ownerName, repoName] = splitRepo(bundle.repo);
@@ -83,10 +97,58 @@ export async function removeModelTree(bundle: ModelBundle): Promise<void> {
 		const source = await models.getDirectoryHandle(SOURCE_DIR);
 		const owner = await source.getDirectoryHandle(ownerName);
 		const repo = await owner.getDirectoryHandle(repoName);
-		await repo.removeEntry(bundle.revision, { recursive: true });
+		if (bundle.dir) {
+			const revisionDir = await repo.getDirectoryHandle(bundle.revision);
+			await revisionDir.removeEntry(bundle.dir, { recursive: true });
+		} else {
+			await repo.removeEntry(bundle.revision, { recursive: true });
+		}
 	} catch (error) {
 		if (error instanceof DOMException && error.name === "NotFoundError") return;
 		throw error;
+	}
+}
+
+/** 删除 bundle 的 staging 目录（不存在或环境不支持时静默返回）。 */
+export async function removeStagingTree(bundle: ModelBundle): Promise<void> {
+	if (!isOpfsSupported()) return;
+	try {
+		const models = await getModelsRoot(false);
+		const staging = await models.getDirectoryHandle(STAGING_ROOT);
+		await staging.removeEntry(bundle.key, { recursive: true });
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "NotFoundError") return;
+		throw error;
+	}
+}
+
+/**
+ * 把已全部校验通过的 staging 文件落位到正式目录：先预检字节数，再清理旧正式目录并逐文件流式复制。
+ * 落位不响应取消信号；失败时 staging 保持完整，重试可复用已校验文件。
+ */
+export async function promoteStagedModel(bundle: ModelBundle): Promise<void> {
+	const staging = await getStagingModelDir(bundle, false);
+	for (const spec of bundle.files) {
+		const size = await getFileSizeOrNull(staging, spec.name);
+		if (size !== spec.bytes) {
+			throw modelError(
+				"missing-files",
+				`staging 中 ${spec.name} 字节数不符：${size ?? "缺失"} ≠ ${spec.bytes}`,
+			);
+		}
+	}
+	await removeModelTree(bundle);
+	const target = await getModelDir(bundle, true);
+	for (const spec of bundle.files) {
+		const sourceHandle = await staging.getFileHandle(spec.name);
+		const targetHandle = await target.getFileHandle(spec.name, { create: true });
+		const writable = await targetHandle.createWritable();
+		try {
+			await (await sourceHandle.getFile()).stream().pipeTo(writable);
+		} catch (error) {
+			await writable.abort().catch(() => undefined);
+			throw error;
+		}
 	}
 }
 
